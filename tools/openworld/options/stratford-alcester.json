@@ -12,5 +12,6 @@
   ],
   "osm": "data/cache/osm/stratford.opl",
   "note": "Stratford-upon-Avon Canal: the Wilmcote flight and the Stratford locks (2026-11-21), canal.mjs + tools/kit/canal.py as Tardebigge"
- }
+ },
+ "solveHeights": {"max": 18, "under": true, "small": 60}
 }

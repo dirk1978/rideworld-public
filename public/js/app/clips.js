@@ -3,7 +3,8 @@
 // footage) at 30 fps with MediaRecorder, stops by itself after the set length (Advanced → Ride clips, rw.clipSecs,
 // default 60 s) or when pressed again, then uploads it in ~2 MB pieces (server.js /api/clips): kept with the rider's
 // photos on the 4TB share, and the phone remote gets a link. V on the keyboard, ⏺ on the remote.
-import { $, api, route, store, toast } from './core.js';
+import { $, api, route, state, store, toast } from './core.js';
+import { markMoment } from './replay.js';
 import { viewer } from './scenery.js';
 
 export const clip = { rec: null, started: 0, secs: 60, last: null, uploading: false };
@@ -62,5 +63,6 @@ export const clipStatus = () => (clip.rec ? { rec: true, left: Math.max(0, Math.
 export function initClips() {
   const s = $('cfg-clipsecs');
   if (s) { s.value = store.get('clipSecs', '60'); s.addEventListener('change', () => store.set('clipSecs', s.value)); }
-  window.addEventListener('keydown', (e) => { if ((e.key === 'v' || e.key === 'V') && viewer && !e.target.closest?.('input, textarea, select, dialog[open]')) toggleClip(); });
+  // (2026-11-28) V marks a moment for a smooth video afterwards (app/replay.js); live recording is kept for Shift+V
+  window.addEventListener('keydown', (e) => { if ((e.key === 'v' || e.key === 'V') && viewer && !state.replay && !e.target.closest?.('input, textarea, select, dialog[open]')) { if (e.shiftKey) toggleClip(); else markMoment(); } });
 }

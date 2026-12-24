@@ -56,5 +56,6 @@
    52.3232,
    -2.0458
   ]
- ]
+ ],
+ "solveHeights": {"max": 22, "under": true, "small": 70}
 }

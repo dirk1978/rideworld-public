@@ -12,6 +12,7 @@ import { Route } from '../route.js';
 import { world, reindexWorld, setRidden } from './world.js';
 import { cleanRoad } from './cleanroad.js';
 import { SURVEY_STEP, groundHeight, resurvey } from './survey.js';
+import { snapshotLeg } from './replay.js';
 
 const AHEAD = 4000, EXTEND_AT = 2500, SHOW_AT = 180, FULL_MS = 3000; // (the strip shows from 180 m; full for 3 s, then shrinks to the chosen way: the owner, it "stays around too long and blocks the view")
 // base: path metres at the route's start (a U-turn starts the route part-way along its first road, after `prefix`)
@@ -407,6 +408,7 @@ export function jumpTo(lat, lon, edge = null) { // (edge: start on that road pie
   ow.startAlong = Math.max(0, Math.min(lenOf(step) - 5, along - 20)); ow.base = ow.startAlong;
   recum(); extendTo(ow.startAlong + AHEAD);
   const before = state.dist;
+  if (state.distBase + before > 0) snapshotLeg(); // (the replay keeps the stretch so far: app/replay.js)
   setRoute(makeRoute());
   tellRidden();
   state.distBase += before; state.dist = 0; state.lean = 0;
@@ -432,11 +434,14 @@ export function setNav(place) {
 // the surface under the wheels (off-road edges carry `surf`, build.mjs): 'road', 'paved', 'gravel', 'dirt', 'grass'
 // how far from the middle to keep (model.js keepOffset): by the width of the road at ride metre d (paths: none)
 const KEEP_HW = { trunk: 4, trunk_link: 3, primary: 3.75, primary_link: 3, secondary: 3.5, secondary_link: 3, tertiary: 3.25, tertiary_link: 2.75, unclassified: 2.5, residential: 2.75, living_street: 2.25 };
-export function keepWidth(d) {
+// (London has cars parked along its wider side streets, citylife.js: nearer the middle there, moving over gradually)
+export function keepWidth(d) { if (world.data?.flavour !== 'london') return keepAt(d); let t = 0; for (const o of [-16, -8, 0, 8, 16]) t += keepAt(Math.max(0, d + o)); return t / 5; }
+function keepAt(d) {
   if (!ow.on || !ow.path.length) return 1.0;
   const raw = d / (route.fileScale || 1) + ow.base; let k = ow.cum.findIndex((c, n) => n + 1 < ow.cum.length && raw < ow.cum[n + 1]); if (k < 0) k = ow.path.length - 1;
   const e = ow.g.edges[ow.path[k]?.i]; if (!e || e.off) return 0;
-  const hw = e.w ? e.w / 2 : KEEP_HW[e.hw] || 2.5; return Math.max(0, Math.min(1.3, hw - 1.4)); // (e.w: a narrow bridge keeps the rider in the middle)
+  const hw = e.w ? e.w / 2 : KEEP_HW[e.hw] || 2.5; if (world.data?.flavour === 'london' && hw >= 3.25 && /^(unclassified|residential|living_street)$/.test(e.hw)) return 0.3;
+  return Math.max(0, Math.min(1.3, hw - 1.4)); // (e.w: a narrow bridge keeps the rider in the middle)
 }
 export function surfaceNow() { if (!ow.on || !ow.path.length) return 'road'; const { k } = here(), e = ow.g.edges[ow.path[k]?.i]; return e?.off ? e.surf || 'dirt' : 'road'; }
 export function clearNav() { ow.ride = null; ow.rl = null; if (!ow.nav) return; ow.nav = null; if (ow.on) replan(); }
@@ -761,6 +766,7 @@ export function turnRound() {
   ow.path = [back]; ow.picks = new Map(); ow.shown = null; ow.prefix = prefix; ow.startAlong = atQ; ow.base = atQ - plen;
   recum(); extendTo(atQ + AHEAD);
   const before = state.dist;
+  snapshotLeg(); // (the replay keeps the stretch so far: app/replay.js)
   setRoute(makeRoute());
   tellRidden();
   state.distBase += before;

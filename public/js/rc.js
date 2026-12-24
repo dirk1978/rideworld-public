@@ -97,11 +97,13 @@ function show(s) {
   }
   // the clip recorder
   const c = s.clip;
-  $('b-rec').classList.toggle('on', !!c?.rec);
-  $('b-rec').firstChild.textContent = c?.rec ? `⏹ Stop clip (${c.left} s left)` : c?.saving ? 'Saving the clip…' : '⏺ Record clip';
+  // (2026-11-28) ⏺ marks a moment; the smooth video is made on the computer afterwards (🎬 Make a video)
+  $('b-rec').classList.toggle('on', false);
+  $('b-rec').firstChild.textContent = '⏺ Mark this moment';
+  if (c && c.marks !== lastMarks) { if (lastMarks !== null && c.marks > lastMarks) $('rec-note').textContent = `${c.marks} marked: make the videos on the computer with 🎬 when you stop`; lastMarks = c.marks; }
   if (c?.url && c.url !== lastClip) { lastClip = c.url; $('rec-note').textContent = 'saved: it\'s in My clips below'; setTimeout(loadClips, 1500); setTimeout(loadClips, 60000); }
 }
-let lastClip = null;
+let lastClip = null, lastMarks = null;
 const NAV_IC = { area: '🏘', pub: '🍺', bar: '🍺', cafe: '☕', restaurant: '🍴', shop: '🛒', school: '🏫', place_of_worship: '⛪', park: '🌳', street: '🛣', start: '🚩' };
 let navQ = null, navT = 0;
 $('nav-q').addEventListener('input', () => { clearTimeout(navT); navT = setTimeout(() => { navQ = $('nav-q').value; if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'rc', cmd: 'navq', q: navQ })); }, 250); });

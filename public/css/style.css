@@ -1400,3 +1400,30 @@ h3.sub small { display: block; font-weight: 400; color: var(--muted); font-size:
 #lm-title.on { opacity: 1; transform: translate(-50%, 0); }
 #lm-title b { display: block; font-size: 1.7rem; letter-spacing: 0.02em; }
 #lm-title span { display: block; margin-top: 4px; font-size: 1rem; opacity: 0.85; }
+
+/* ---------- the video studio (app/replay.js, 2026-11-28) ---------- */
+body.studio #setup, body.studio #finish-panel, body.studio #end-box, body.studio #tm-dock, body.studio #rc-tip,
+body.studio #coach-say, body.studio #name-banner, body.studio #top-stack, body.studio #seg-live { display: none !important; }
+body.studio #hud, body.studio #controls, body.studio #profile-wrap, body.studio .dial, body.studio #minimap, body.studio #minimap2, body.studio #draft,
+body.studio #mp-panel, body.studio #wo-panel, body.studio #music, body.studio #sim-hint { display: none !important; }
+.studio { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(1100px, calc(100vw - 24px)); z-index: 40;
+  background: rgba(14, 18, 28, .82); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.14); border-radius: 16px;
+  padding: 12px 16px 14px; color: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.45); max-height: 70vh; overflow: auto; }
+.studio .st-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.studio .st-head b { font-size: 17px; white-space: nowrap; }
+.studio .st-head .note { flex: 1; }
+.studio #st-tl { width: 100%; height: 86px; display: block; border-radius: 10px; background: rgba(255,255,255,.05); cursor: ew-resize; touch-action: none; }
+.studio .st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; }
+.studio .st-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.studio .st-sel { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 190px; }
+.studio .chip { padding: 2px 10px; }
+.studio .st-prog { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.studio .st-prog.hidden { display: none; }
+.studio .st-bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+.studio .st-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffb347, #ff7a3d); transition: width .2s; }
+.studio .st-out { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+.studio .st-out:empty { display: none; }
+.studio .st-clip video, .studio .st-clip img { width: 100%; border-radius: 10px; background: #000; display: block; margin-bottom: 6px; }
+/* while rendering: the 3D view at exactly the video's size (it may run off the screen; the studio stays on top) */
+body.rendering #globe { position: fixed !important; left: 0 !important; top: 0 !important; width: var(--render-w, 1920px) !important; height: var(--render-h, 1080px) !important; }
+body.rendering { overflow: hidden; }

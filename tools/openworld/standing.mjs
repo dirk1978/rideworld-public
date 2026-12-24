@@ -1,0 +1,34 @@
+// What really stands in a city (2026-12-22, options `massing`; before streetwidths.mjs):
+//   - map outlines where the laser shows bare ground (Underground stations and basements below the street, buildings since
+//     pulled down) are left out: they stood up as buildings in the road at Bank, and pinched the streets round them
+//   - river pieces that touch get one level (a 0.9 m step showed as a line across the Thames)
+// node tools/openworld/standing.mjs <world file> [--options <id>]
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'); process.env.LIDAR_CACHE ||= path.join(ROOT, 'data', 'cache', 'lidar');
+const { heightAt, toBNG } = await import('../routes/bristol/lidar.mjs');
+const args = process.argv.slice(2), file = args[0], id = args.includes('--options') ? args[args.indexOf('--options') + 1] : path.basename(file, '.json').replace(/-next$/, '');
+let on = false; try { on = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/openworld/options', id + '.json'), 'utf8')).massing; } catch {}
+if (!on) { console.log('standing: not on for', id); process.exit(0); }
+const W = JSON.parse(fs.readFileSync(file, 'utf8'));
+const inP = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], q = P[j]; if ((a[1] > y) !== (q[1] > y) && x < ((q[0] - a[0]) * (y - a[1])) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
+// a raised road's own supports (vaults under London Bridge's approach): an outline the road runs across, its top at the road
+const G = 40, RP = new Map(); for (const e of W.roads.edges) { if (e.off || e.tunnel) continue; for (let k = 1; k < e.pts.length; k++) { const p = e.pts[k - 1], q = e.pts[k], a = toBNG(p[0], p[1]), c = toBNG(q[0], q[1]), L = Math.hypot(c.E - a.E, c.N - a.N), n = Math.max(1, Math.ceil(L / 3)), ux = (c.E - a.E) / (L || 1), uy = (c.N - a.N) / (L || 1); for (let i = 0; i < n; i++) for (const o of [0, 5.5, -5.5]) { const t = i / n, x = a.E + (c.E - a.E) * t - uy * o, y = a.N + (c.N - a.N) * t + ux * o, z = p[2] + (q[2] - p[2]) * t, g = Math.floor(x / G) + ',' + Math.floor(y / G); if (!RP.has(g)) RP.set(g, []); RP.get(g).push([x, y, z]); } } }
+const under = async (b) => { const P = b.pts.map(([la, lo]) => { const q = toBNG(la, lo); return [q.E, q.N]; }), X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y); if (x1 - x0 > 90 || y1 - y0 > 90) return false; const hit = []; for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(y0 / G); j <= Math.floor(y1 / G); j++) for (const q of RP.get(i + ',' + j) || []) if (inP(P, q[0], q[1])) hit.push(q); if (hit.length < 4) return false; const mid = (a) => a.sort((s, t) => s - t)[a.length >> 1];
+  try { const rise = []; for (const q of hit.slice(0, 40)) rise.push(q[2] - (await heightAt('dtm', q[0], q[1]))); if (!(mid(rise) > 2.5)) return false; const z = mid(hit.map((q) => q[2])), top = []; for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) { const x = x0 + ((x1 - x0) * i) / 8, y = y0 + ((y1 - y0) * j) / 8; if (inP(P, x, y)) top.push(await heightAt('dsm', x, y)); } return top.length > 3 && mid(top) < z + 1.8; } catch { return false; } };
+// the measured buildings, by square: what stands over an outline may be a neighbour (Baker Street's platforms, under the flats)
+const BG = 0.0005, MB = new Map(); for (const b of W.buildings) { if (!(b.lh || b.h || b.st) || b.k === 'transportation') continue; const A = b.pts.map((p) => p[0]), O = b.pts.map((p) => p[1]); for (let i = Math.floor(Math.min(...A) / BG); i <= Math.floor(Math.max(...A) / BG); i++) for (let j = Math.floor(Math.min(...O) / BG); j <= Math.floor(Math.max(...O) / BG); j++) { const k = i + ',' + j; if (!MB.has(k)) MB.set(k, []); MB.get(k).push(b); } }
+const inv = (la0, lo0) => { const o = toBNG(la0, lo0), a = toBNG(la0 + 1e-3, lo0), b = toBNG(la0, lo0 + 1e-3), m = [(a.E - o.E) / 1e-3, (b.E - o.E) / 1e-3, (a.N - o.N) / 1e-3, (b.N - o.N) / 1e-3], d = m[0] * m[3] - m[1] * m[2]; return (x, y) => { const e = x - o.E, n = y - o.N; return [+(la0 + (m[3] * e - m[1] * n) / d).toFixed(7), +(lo0 + (-m[2] * e + m[0] * n) / d).toFixed(7)]; }; };
+const others = (back, x, y) => { const [la, lo] = back(x, y); return (MB.get(Math.floor(la / BG) + ',' + Math.floor(lo / BG)) || []).some((b) => inP(b.pts, la, lo)); };
+const out = [], gone = {}; let sup = 0; for (const b of W.buildings) {
+  if (await under(b)) { sup++; continue; }
+  if ((b.lh || b.h || b.st) && b.k !== 'transportation') { out.push(b); continue; } // (a measured or a mapped height: it stands)
+  /* (step from the area: a long thin arcade must not fall between the samples) */ const P = b.pts.map(([la, lo]) => { const q = toBNG(la, lo); return [q.E, q.N]; }), X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), area = Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, st = Math.max(0.5, Math.min(Math.sqrt(area) / 12, Math.max(x1 - x0, y1 - y0) / 25)), hs = [], back = inv(...b.pts[0]); let miss = 0, tot = 0;
+  for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) { if (!inP(P, x, y)) continue; try { const h = (await heightAt('dsm', x, y)) - (await heightAt('dtm', x, y)); if (Number.isFinite(h)) { tot++; if (!others(back, x, y)) hs.push(h); } else miss++; } catch { miss++; } }
+  if (tot > 3 && hs.length < tot * 0.2) { gone[b.k] = (gone[b.k] || 0) + 1; continue; } // (all of it under or inside measured buildings)
+  if (!hs.length) { out.push(b); continue; } // (no laser there, or too thin to measure: believe the map)
+  const up = hs.filter((h) => h > 1.8).length; if (up >= hs.length * 0.4) out.push(b); else gone[b.k] = (gone[b.k] || 0) + 1; }
+const n = W.buildings.length - out.length - sup; W.buildings = out;
+const key = (p) => p[0].toFixed(5) + p[1].toFixed(5), wat = (W.land || []).filter((a) => a.t === 'water' && Number.isFinite(a.lv)).sort((a, b) => b.pts.length - a.pts.length); let lv = 0; const done = new Set();
+for (const a of wat) { if (done.has(a)) continue; const q = [a]; done.add(a); while (q.length) { const c = q.pop(), S = new Set(c.pts.map(key)); for (const o of wat) if (!done.has(o) && Math.abs(o.lv - a.lv) < 1.5 && o.pts.filter((p) => S.has(key(p))).length >= 2) { if (o.lv !== a.lv) lv++; o.lv = a.lv; done.add(o); q.push(o); } } }
+fs.writeFileSync(file + '.tmp', JSON.stringify(W), { mode: 0o600 }); fs.renameSync(file + '.tmp', file);
+console.log(`standing ${id}: ${n} outlines with nothing on them left out, ${sup} that are a raised road's own supports`, Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 8).map((x) => x.join(' ')).join(', '), `; ${lv} water pieces levelled`);

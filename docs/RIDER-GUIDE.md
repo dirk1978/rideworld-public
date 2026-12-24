@@ -81,7 +81,7 @@ The coach learns from your RideWorld rides. Give it a few rides and it gets bett
 
 Open your RideWorld address/rc on your phone (or scan the QR code on the setup screen) and keep it on your bars. It works on the same Wi-Fi or on mobile data.
 
-- Start and pause, change camera, take photos, record short video clips.
+- Start and pause, change camera, take photos, and mark moments to make videos of afterwards.
 - Choose your way at junctions in the open world, and turn round.
 - Make a workout easier or harder, skip songs, and see your power, heart rate and speed.
 
@@ -101,7 +101,7 @@ Reports are the most useful thing you can send. They show your admin exactly wha
 - **Drafting:** tuck in behind another rider and it gets easier, just like outside.
 - **Segments and leaderboards:** timed climbs and sprints, with your best times and everyone else's.
 - **Strava:** if your admin has set up a Strava app, press Connect with Strava once and upload each ride from its summary. Otherwise save the .fit file at the end of a ride and drag it onto strava.com/upload: it shows up as a Virtual Ride.
-- **Photos and videos:** press P for a photo. RideWorld also takes a few photos for you on each ride. Press V to record a short clip.
+- **Photos and videos:** press P for a photo, and RideWorld takes a few for you on each ride. For videos, press V at a great moment, then 🎬 Make a video (B, or on the finish screen) when you stop: drag along your ride to choose any part, pick a camera, and RideWorld draws it again as a smooth 60 fps video with all the scenery loaded. 📸 Photo here there makes a big, sharp photo of any moment. Or just press ✨ Make my highlights on the finish screen: RideWorld picks the best bits (fast descents, sprints, corners, riding with others, your marked moments) and makes one video of them.
 - **My rides:** every ride you've done, with downloads and a page you can share.
 - **Your look:** jerseys (including Tour de France and national champion kits), bikes, skin colour and beards.
 - **Music:** paste a YouTube or YouTube Music link and control it from the ride.
@@ -111,7 +111,7 @@ Reports are the most useful thing you can send. They show your admin exactly wha
 
 ## ⌨️ Handy keys
 
-- Space: pause · Esc: settings · C: camera · F: film mode · P: photo · V: video clip · R: report a problem
+- Space: pause · Esc: settings · C: camera · F: film mode · P: photo · V: mark a moment · B: make a video · R: report a problem
 - H: chapeau · M: music on/off · N: next song · − and =: workout easier / harder
 - Open world: ← → choose a road · U: turn round · /: satnav
 - Simulator: ↑ and ↓ (or W and S) set your power · [ and ]: change gear (Virtual gears)

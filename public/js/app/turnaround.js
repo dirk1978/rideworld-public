@@ -9,6 +9,7 @@ import { saveGhost } from './company.js';
 import { trip } from './trip.js';
 import { viewer } from './scenery.js';
 import { SURVEY_STEP, filterSurvey } from './survey.js';
+import { snapshotLeg } from './replay.js';
 
 // survey readings are per 10 m from the start; read them back from the far end
 function mirrorSurvey(L) {
@@ -29,6 +30,7 @@ function mirrorSurvey(L) {
 }
 
 export function turnAround(say = true) {
+  snapshotLeg(); // (the replay keeps this stretch's route and survey: app/replay.js)
   const L = route.length, d = L - state.dist;
   if (!state.legs) saveGhost(); // the route itself was ridden: that's a ghost time
   state.distBase += state.dist - d;

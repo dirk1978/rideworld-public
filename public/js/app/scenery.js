@@ -2,6 +2,7 @@
 // hook, and the start / finish arches.
 import { Quality, detectGpu } from '../quality.js';
 import { toRad } from '../route.js';
+import { plainTerrain } from './flatterrain.js';
 import { CAMS } from './camera.js';
 import { $, C, route, state, toast } from './core.js';
 import { loadRiderModel } from './model.js';
@@ -54,7 +55,7 @@ export function waitForScenery(timeoutMs) {
 // painted ground, or G (paint off) to compare with the photo. Loaded once, then shown / hidden.
 let satLayer = null;
 export function satellite(on) {
-  if (!viewer || mode !== 'lite') return;
+  if (!viewer || mode !== 'lite' || state.plainGround) return;
   if (on && !satLayer) { satLayer = C.ImageryLayer.fromProviderAsync(C.createWorldImageryAsync({ style: C.IonWorldImageryStyle.AERIAL })); viewer.imageryLayers.add(satLayer, 0); }
   if (satLayer) satLayer.show = on;
 }
@@ -72,7 +73,9 @@ export async function buildViewer() {
 
   if (wantLite()) {
     mode = 'lite';
-    viewer = new C.Viewer('globe', { ...common, msaaSamples: 1, terrainProvider: await C.createWorldTerrainAsync(),
+    // an open world brings its own ground, so it needs no key: without a Cesium ion token, level ground lies under it
+    const plain = (state.plainGround = !ionToken && !!route?.opts?.open);
+    viewer = new C.Viewer('globe', { ...common, msaaSamples: 1, terrainProvider: plain ? plainTerrain() : await C.createWorldTerrainAsync(),
       baseLayer: false }); // (no satellite photo unless something needs it: satellite() below)
     state.gpu = detectGpu(viewer.scene.context._gl);
     const g = viewer.scene.globe;

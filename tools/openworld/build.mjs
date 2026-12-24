@@ -665,7 +665,7 @@ for (const e of wj.elements) {
 for (const w of EDITS?.walls || []) if (w.pts?.length > 1) world.barriers.push({ t: w.t === 'hedge' ? 'hedge' : w.t === 'fence' ? 'fence' : 'wall', pts: w.pts.map(([la, lo]) => [r6(la), r6(lo)]) }); // (the editor's walls and hedges)
 log('world:', world.buildings.length, 'buildings', world.woods.length, 'woods', world.trees.length, 'trees', world.places.length, 'places', world.land.length, 'land areas');
 const keepT = args.includes('--keep-trees') ? args[args.indexOf('--keep-trees') + 1] : null;
-if (keepT) { try { const old = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'world', keepT + '.json'), 'utf8')); world.lidarTrees = old.lidarTrees || []; world.lidarAt = old.lidarAt; log('LIDAR trees kept from', keepT, world.lidarTrees.length); } catch (e) { log('keep-trees:', e.message); } }
+if (keepT) { try { const old = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'world', keepT + '.json'), 'utf8')); world.lidarTrees = old.lidarTrees || []; const kf = path.join(ROOT, 'data', 'world', keepT + '.keep.json'); if (old.build?.slim && fs.existsSync(kf)) world.lidarTrees = JSON.parse(fs.readFileSync(kf, 'utf8')).trees; /* (a city: the laser's own list, cityslim.mjs) */ world.lidarAt = old.lidarAt; log('LIDAR trees kept from', keepT, world.lidarTrees.length); } catch (e) { log('keep-trees:', e.message); } }
 if (!flag('--no-trees') && !keepT) {
   log('LIDAR trees');
   const lines = roads.edges.map((e) => e.pts.filter((_, i) => i % 2 === 0 || i === e.pts.length - 1).map(([lat, lon]) => ({ lat, lon })));

@@ -9,6 +9,15 @@
 //             four-cornered houses get a gable roof along their long side, the rest a flat roof slab.
 // Ground heights come from the terrain (sampleTerrainMostDetailed, as the survey does in Lite). Nothing within the road
 // and its verge: trees > half + 2.5 m from the line, buildings 4 m and never across it, barriers half + 0.8 m.
+import { RoadShape } from './roadshape.js';
+import { cityChurch } from './citychurch.js';
+import { cityBuilding, cityLooks, cityStyle, cityTrees, cityBarriers } from './citybuild.js';
+import { cityLife, planLife, lifeShade } from './citylife.js';
+import { updateTraffic, clearTraffic } from './citytraffic.js';
+import { updateWalkers, clearWalkers } from './citywalk.js';
+import { cityBridges } from './citybridge.js';
+import { waterLook as cityWater } from './citylook.js';
+import { SUN_TIME } from './citylight.js';
 import { C, route, state, store, toast } from './core.js';
 import { viewer, satellite } from './scenery.js';
 import { currentInfo } from './setup.js';
@@ -27,9 +36,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function rnd(...a) { let h = 2166136261; for (const x of a) { h ^= Math.round(x * 1000) | 0; h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15; return (h >>> 0) / 4294967296; }
 
 export function clearWorld() {
+  clearTraffic(); clearWalkers();
   clearWorldLandmarks();
   if (world.railPrim) { viewer?.scene.primitives.remove(world.railPrim); world.railPrim = null; }
   for (const p of world.waterPrims || []) viewer?.scene.primitives.remove(p); world.waterPrims = [];
+  for (const p of world.bridgePrims || []) viewer?.scene.primitives.remove(p); world.bridgePrims = []; world.cityBr = null;
   for (const c of world.chunks.values()) { for (const p of c.prims) viewer.scene.primitives.remove(p); for (const e of c.ents || []) viewer.entities.remove(e); }
   world.chunks.clear();
   world.gen++;
@@ -59,6 +70,10 @@ function waterAreas(Wd, off) {
     const m20 = 20 / 110540, drawLv = (A) => { let lv = A.lv; for (const f of fordLv) if (f.pts.some(([la, lo]) => la > s - m20 && la < n + m20 && lo > w - m20 * 1.6 && lo < e + m20 * 1.6)) lv = Math.min(lv, f.lv + 0.15); return lv; }; // (5 cm over the ford water: level with it, they flickered)
     try {
       const geom = new C.PolygonGeometry({ polygonHierarchy: new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(a.pts.flatMap(([la, lo]) => [lo, la]))), height: drawLv(a) + off - 0.1, vertexFormat: C.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat, granularity: C.Math.RADIANS_PER_DEGREE / 50 });
+      if (Wd.build?.massing) { // (a city's river: moving water, citylook.js)
+        const inst = new C.GeometryInstance({ geometry: C.PolygonGeometry.createGeometry(geom) }), S = inst.geometry.attributes.st.values; for (let k = 0; k < S.length; k += 2) { S[k] *= W_m / 1000; S[k + 1] *= H_m / 1000; }
+        world.waterPrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: inst, appearance: (world.cityWater ||= cityWater()), asynchronous: false, compressVertices: false, allowPicking: false }))); continue;
+      }
       const look = new C.MaterialAppearance({ material: C.Material.fromType('Image', { image: WATERCANVAS, repeat: new C.Cartesian2(Math.max(1, W_m / 12), Math.max(1, H_m / 12)) }), flat: false, faceForward: true, closed: false, materialSupport: C.MaterialAppearance.MaterialSupport.TEXTURED });
       world.waterPrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry: geom }), appearance: look, asynchronous: true })));
     } catch (err) { console.warn('water area', err); }
@@ -168,7 +183,14 @@ export async function loadWorld() {
     if (!(viewer.terrainProvider instanceof FlatRoadTerrain)) {
       // (path bridges and short ones are levelled ground too, as in indexArea)
       const deckLen = (e) => e.pts.slice(1).reduce((t2, q, k) => t2 + Math.hypot((q[0] - e.pts[k][0]) * 110540, (q[1] - e.pts[k][1]) * 68000), 0);
-      const roads = world.data.roads.edges.filter((e) => !e.deckModel && !((e.bridge || e.tunnel) && !e.off && deckLen(e) >= 12)) /* (deckModel: a footbridge model over a motorway, footbridges.mjs: no levelled ground under it) */.map((e) => ({ pts: e.pts, hw: (ROADW[e.hw] || 5) / 2 + (/^(residential|living_street|primary|secondary|tertiary|unclassified)/.test(e.hw) ? 1.8 : 0.4) }));
+      const roads = world.data.roads.edges.filter((e) => !e.deckModel && !((e.bridge || e.tunnel) && !e.off && deckLen(e) >= 12)) /* (deckModel: a footbridge model over a motorway, footbridges.mjs: no levelled ground under it) */.map((e) => ({ pts: e.pts, hw: (e.pw ? e.w : ROADW[e.hw] || 5) / 2 + (e.pw ? e.pw + 0.4 : /^(residential|living_street|primary|secondary|tertiary|unclassified)/.test(e.hw) ? 1.8 : 0.4) })); // (e.pw: a measured street, streetwidths.mjs)
+      // motorways too (2026-12-22: a flat strip as wide as three lanes over ground that tilts: the high side came through it), a
+      // little under the strip, and not within 8 m of a bridge's ends, where a lane passes below. A single stray low
+      // reading (a culvert) is taken out first: median of 5
+      { const M = world.data.motorways || [], ends = M.filter((m) => m.bridge).flatMap((m) => [m.pts[0], m.pts.at(-1)]);
+        for (const m of M) { if (!m.ele || m.bridge) continue; const h = m.ele; m.ele = h.map((v, k) => { const w = h.slice(Math.max(0, k - 2), k + 3).sort((x, y) => x - y); return Math.abs(v - w[w.length >> 1]) > 0.6 ? w[w.length >> 1] : v; });
+          let run = []; const flush = () => { if (run.length > 1) roads.push({ pts: run, hw: m.w / 2 + 1 }); run = []; };
+          m.pts.forEach(([la, lo], k) => { if (ends.some((q) => Math.hypot((q[0] - la) * 110540, (q[1] - lo) * 68000) < 8)) flush(); else run.push([la, lo, m.ele[k] - 0.12]); }); flush(); } }
       // the offset from the roads' LIDAR heights to this terrain: median over ~150 road points (flatterrain.js)
       let off = null;
       try {
@@ -177,7 +199,9 @@ export async function loadWorld() {
         const carts = pick.map((p) => C.Cartographic.fromDegrees(p[1], p[0]));
         await C.sampleTerrainMostDetailed(viewer.terrainProvider, carts);
         const d = carts.map((c, k) => c.height - pick[k][2]).filter(Number.isFinite).sort((a, b) => a - b);
-        if (d.length > 20) off = d[d.length >> 1];
+        // (no cloud terrain, scenery.js plainGround: the level ground outside the survey goes at the area's low ground, d's high
+        // end; at the middle it stood round the valleys as a plateau)
+        if (d.length > 20) off = d[state.plainGround ? Math.floor(d.length * 0.97) : d.length >> 1];
       } catch (e) { console.warn('terrain offset', e); }
       world.terrainOff = off; state.owTerrainOff = off ?? NaN;
       // (the canal / river beds: 0.7 m under the water level, as wide as the water; tunnels left alone)
@@ -185,10 +209,16 @@ export async function loadWorld() {
       const basins = [...(world.data.land || []).filter((a) => a.t === 'water' && Number.isFinite(a.lv)).map((a) => ({ poly: a.pts, lv: a.lv })), ...(world.data.basins || [])]; // (the Thames: bheights.mjs `lv`; canal bridges' arches: canal.mjs)
       viewer.terrainProvider = new FlatRoadTerrain(viewer.terrainProvider, roads, world.data.roads.box, off, 'api/dtm/' + encodeURIComponent(info.id), basins); // (the real ground: lib/dtm.js)
     }
-    indexArea(); if (world.data.land) paintGround(world.data);
+    if (world.data.flavour === 'london') { viewer.clock.currentTime = C.JulianDate.fromIso8601(SUN_TIME); world.data.bakeShadows = !state.shadows; } // (the painted shadows' sun; real-time shadows instead where they're on)
+    indexArea();
+    for (const p of world.bridgePrims || []) viewer.scene.primitives.remove(p); world.bridgePrims = [];
+    if (world.data.build?.massing && Number.isFinite(world.terrainOff)) { // (London's bridges and viaducts, whole: citybridge.js)
+      for (const q of world.cityBr.make(world.terrainOff)) world.bridgePrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry: q.geometry, attributes: { color: new C.ColorGeometryInstanceAttribute(...q.tint, 1) } }), appearance: cityLooks(viewer.scene.context).bridge, asynchronous: false, allowPicking: false, compressVertices: false, shadows: shadowMode() })));
+    }
+    if (world.data.land) paintGround(world.data);
     satellite(!paint.layer || !paint.on); // (the photo only where there's no painted ground)
     if (world.data.landmarks?.length) addWorldLandmarks(world.data.landmarks, world.terrainOff, () => gen === world.gen); // (London's landmark models)
-    railDecks(world.data, world.terrainOff); waterAreas(world.data, world.terrainOff);
+    if (!world.data.build?.massing) railDecks(world.data, world.terrainOff); waterAreas(world.data, world.terrainOff);
   } else { index(); satellite(true); }
   console.info('world', world.data.buildings.length, 'buildings,', world.data.woods.length, 'woods,', world.data.trees.length, 'trees');
 }
@@ -339,6 +369,8 @@ function index() {
 // of them; squares of CELL m are built round the rider and dropped far behind, so a new route changes nothing here.
 export const OPEN_LIFT = 0.25; // open world roads stand this far over the terrain's heights (it pokes through less)
 const CELL = 250, NEAR_R = 650, DROP_R = 950, LABELS = false;
+// how far round the rider the squares are built and kept: less of a dense city on a phone, whose browser gives a page far less memory
+const reachNow = () => (state.gpu?.name === 'mobile' && world.data?.flavour === 'london' ? [430, 640] : [NEAR_R, DROP_R]);
 const ROADW = { trunk: 8, trunk_link: 6, primary: 7.5, primary_link: 6, secondary: 7, secondary_link: 6, tertiary: 6.5, tertiary_link: 5.5, unclassified: 5, residential: 5.5, living_street: 4.5, cycleway: 3, track: 3, bridleway: 2.4, path: 1.8, footway: 2 }; // (paths and tracks: build.mjs `off`)
 function indexArea() {
   const W = world.data, R = W.roads, lat0 = (R.box.s + R.box.n) / 2, lon0 = (R.box.w + R.box.e) / 2, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
@@ -365,7 +397,7 @@ function indexArea() {
     return best;
   };
   const per = new Map(), cellOf = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
-  const bucket = (k) => { if (!per.has(k)) per.set(k, { trees: [], buildings: [], barriers: [], roads: [], discs: [], marks: [], places: [], mouths: [], gw: [], kerbs: [], lamps: [], fronts: [], lights: [], zeb: [], beacons: [], gates: [], water: [], locks: [] }); return per.get(k); };
+  const bucket = (k) => { if (!per.has(k)) per.set(k, { trees: [], buildings: [], barriers: [], roads: [], discs: [], marks: [], places: [], mouths: [], gw: [], kerbs: [], lamps: [], life: [], fronts: [], lights: [], zeb: [], beacons: [], gates: [], water: [], locks: [] }); return per.get(k); };
   // trees: never on a road; a big one whose crown top falls on it stands on the verge (as along routes)
   const measured = W.lidarTrees?.length ? W.lidarTrees : null;
   // no tree stands in a canal or river (2026-11-21, the owner: "a few trees in the middle of the canal"): the drawn water's
@@ -411,21 +443,25 @@ function indexArea() {
     }
   }
   // buildings: none with a road through it
+  const cityB = W.build?.massing ? new Map() : null;
   const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], q = P[j]; if ((a[1] > y) !== (q[1] > y) && x < ((q[0] - a[0]) * (y - a[1])) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
   for (const b of W.buildings) {
     const P = b.pts.map(([la, lo]) => xy(la, lo));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
     for (const [x, y] of P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); cx += x / P.length; cy += y / P.length; }
     const r = nearRoad(cx, cy, 10);
-    if (r && r.d < r.hw + 1) continue;
+    if (r && r.d < r.hw + 1 && !b.cut && !b.up) continue;
     let crossed = false;
     for (let gx = Math.floor(x0 / G); gx <= Math.floor(x1 / G) && !crossed; gx++) for (let gy = Math.floor(y0 / G); gy <= Math.floor(y1 / G) && !crossed; gy++) for (const n of grid.get(gx + ',' + gy) || []) {
       const [ax, ay, bx, by] = segs[n];
       if ([0, 0.5, 1].some((t) => inPoly(P, ax + (bx - ax) * t, ay + (by - ay) * t))) { crossed = true; break; }
     }
-    if (!crossed) bucket(cellOf(cx, cy)).buildings.push({ ...b, P, cx, cy });
+    if (crossed && W.build?.massing && !b.k?.match(/^(roof|carport)$/)) crossed = false; // (the road's way is already cut out of it: massing.mjs)
+    if (!crossed) { const q = { ...b, P, cx, cy }; bucket(cellOf(cx, cy)).buildings.push(q); if (cityB) for (let gx = Math.floor(x0 / 12); gx <= Math.floor(x1 / 12); gx++) for (let gy = Math.floor(y0 / 12); gy <= Math.floor(y1 / 12); gy++) { const k = gx * 1e6 + gy; let l = cityB.get(k); if (!l) cityB.set(k, (l = [])); l.push(q); } }
   }
+  world.cityNext = cityB && ((x, y, not) => { let h = 0; for (const q of cityB.get(Math.floor(x / 12) * 1e6 + Math.floor(y / 12)) || []) if (q.P !== not.P && (q.lh || 0) > h && !(q.z0 && !q.up) && !(not.up && q.lh < not.z0 + 1) && inPoly(q.P, x, y)) h = q.lh; return h; }); // (a neighbour's height at a spot: citybuild.js' party walls)
   // hedges / walls / fences: pieces of up to 15 m, none touching a road
+  if (W.build?.massing) { let r = null; world.cityBr = { over: null, make: (off) => { r = cityBridges(W, xy, ll, off); return r.geoms; } }; { const r0 = cityBridges(W, xy, ll, 0); world.cityBr.over = r0.over; world.cityBr.wet = r0.wet; } } else world.cityBr = null;
   for (const br of W.barriers) {
     const P = br.pts.map(([la, lo]) => xy(la, lo));
     for (let i = 1; i < P.length; i++) {
@@ -433,6 +469,7 @@ function indexArea() {
       for (let k = 0; k < n; k++) {
         const a = [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * (k / n), P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (k / n)], b = [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * ((k + 1) / n), P[i - 1][1] + (P[i][1] - P[i - 1][1]) * ((k + 1) / n)];
         if ([a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]].some(([x, y]) => { const r = nearRoad(x, y); return r && r.d < r.hw + 0.6; })) continue;
+        if (world.cityBr && (world.cityBr.over(a[0], a[1], 2.5) || [a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]].filter(([x, y]) => world.cityBr.wet(x, y) != null || inWater(x, y)).length > 1)) continue; // (a bridge's own parapets are citybridge.js')
         bucket(cellOf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)).barriers.push([a[0], a[1], b[0], b[1], br.t]);
       }
     }
@@ -519,7 +556,21 @@ function indexArea() {
   roads.forEach((r, i) => { const e = R.edges[i]; if (e.bridge || e.tunnel) return; for (let k = 1; k < r.P.length; k++) { const a = r.P[k - 1], b = r.P[k]; for (let gx = Math.floor((Math.min(a[0], b[0]) - 8) / 20); gx <= Math.floor((Math.max(a[0], b[0]) + 8) / 20); gx++) for (let gy = Math.floor((Math.min(a[1], b[1]) - 8) / 20); gy <= Math.floor((Math.max(a[1], b[1]) + 8) / 20); gy++) { const key = gx + ',' + gy; if (!segG.has(key)) segG.set(key, []); segG.get(key).push([a[0], a[1], b[0], b[1], r.hw, i]); } } });
   const onOther = (x, y, i, clear) => { for (const [ax, ay, bx, by, hw, j] of segG.get(Math.floor(x / 20) + ',' + Math.floor(y / 20)) || []) { if (j === i) continue; const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)); if (Math.hypot(x - ax - vx * t, y - ay - vy * t) < hw + clear) return true; } return false; };
   const runsOf = (pts, ok) => { const out = []; let cur = []; for (const p of pts) { if (ok(p)) cur.push(p); else { if (cur.length > 1) out.push(cur); cur = []; } } if (cur.length > 1) out.push(cur); return out; };
+  // a city's pavements (London 2026-12-22): raised along the true kerb line, round every corner, as wide as the street has
+  // them (roadshape.js, the same outline the painted ground uses); lamps along them; no garden walls
+  const cityKerbs = W.build?.widths ? new RoadShape(roads.map((r, i) => { const e = R.edges[i]; return { P: r.P, hw: r.hw, a: e.a, b: e.b, city: !e.off && !/^(cycleway|footway|path|track|bridleway|steps)$/.test(e.hw), over: !!(e.bridge || e.tunnel) }; })) : null;
+  const crossG = new Map(); for (const [la, lo] of [...(W.crossings || []), ...(W.signals || [])]) { if (!Number.isFinite(la)) continue; const [x, y] = xy(la, lo), k = Math.floor(x / 12) + ',' + Math.floor(y / 12); if (!crossG.has(k)) crossG.set(k, []); crossG.get(k).push([x, y]); }
+  const nearCross = (x, y) => { const X = Math.floor(x / 12), Y = Math.floor(y / 12); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of crossG.get((X + a) + ',' + (Y + b)) || []) if (Math.hypot(q[0] - x, q[1] - y) < 9) return true; return false; };
+  if (cityKerbs) {
+    const add = (pts, pw) => { let cur = null, key = null; for (let k = 0; k < pts.length; k++) { const c = cellOf(pts[k][0], pts[k][1]), q = [pts[k][0], pts[k][1], pts[k][2], pts[k][3], pw]; if (c !== key) { if (cur) { cur.push(q); bucket(key).kerbs.push(cur); } cur = k ? [cur ? cur[cur.length - 1] : [pts[k - 1][0], pts[k - 1][1], pts[k - 1][2], pts[k - 1][3], pw], q] : [q]; key = c; } else cur.push(q); } if (cur && cur.length > 1) bucket(key).kerbs.push(cur); };
+    roads.forEach((r, i) => { const e = R.edges[i]; if (!cityKerbs.R[i].city || e.bridge || e.tunnel) return; const pw = 0; // (0: the kerb alone; the slabs behind it are the painted ground, which has the shadows on it)
+      if (W.build.massing && !e.rb && !/_link|service/.test(e.hw)) cityKerbs.kerbs(i).forEach((pts, side) => { // (street life: citylife.js; things in the pavement clear of every road, parked ones of the others)
+        for (const q of planLife(pts, { hw: e.hw, w: r.hw * 2, pw: e.pw || 1.8, big: /^(trunk|primary|secondary|tertiary|pedestrian)$/.test(e.hw), seed: i * 2 + side + 1 }, (x, y, m) => !onOther(x, y, i, 0.4 + m) && (!nearCross || !nearCross(x, y)))) bucket(cellOf(q[1], q[2])).life.push(q); });
+      for (const pts of cityKerbs.kerbs(i)) { add(pts, pw); let acc = 14; const left = i % 2; for (let k = 1; k < pts.length; k++) { acc += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (acc >= 34) { const [x, y, nx, ny] = pts[k]; const dx = pts[k][0] - pts[k - 1][0], dy = pts[k][1] - pts[k - 1][1]; if ((dx * ny - dy * nx > 0) === !!left) { acc = 0; bucket(cellOf(x, y)).lamps.push([x + nx * 0.5, y + ny * 0.5, -nx, -ny]); } } } } });
+    const seen = new Set(); for (const e of R.edges) for (const j of [e.a, e.b]) { if (seen.has(j)) continue; seen.add(j); for (const c of cityKerbs.corners(j)) { const ea = R.edges[c.A.i], eb = R.edges[c.B.i]; if (ea.bridge || ea.tunnel || eb.bridge || eb.tunnel) continue; add(c.curve, 0); } }
+  }
   roads.forEach((r, i) => {
+    if (cityKerbs) return;
     const e = R.edges[i];
     if (e.bridge || e.tunnel || e.rb) return;
     const pave = e.sw ? e.sw === 'y' : /^(residential|living_street)$/.test(e.hw) || (/^(primary|secondary|tertiary|unclassified)/.test(e.hw) && townish(r.P)); // (OSM's sidewalk tag first: build.mjs e.sw)
@@ -555,11 +606,12 @@ function indexArea() {
   // its half of the road; a group away from junctions is a signalled crossing (both directions). Opposite approaches
   // share a phase, crossing ones are half a cycle apart; every junction has its own timing. bucket.lights:
   // [x, y, facing x, facing y, phase]
+  const stops = new Map(); // (road -> its stop lines: citytraffic.js)
   if (W.signals?.length) {
     const jXY = R.junctions.map(([la, lo]) => xy(la, lo)), groups = [];
     for (const [la, lo] of W.signals) { const [x, y] = xy(la, lo); const g = groups.find((q) => Math.hypot(q.x - x, q.y - y) < 30); if (g) { g.pts.push([x, y]); g.x = g.pts.reduce((t, p) => t + p[0], 0) / g.pts.length; g.y = g.pts.reduce((t, p) => t + p[1], 0) / g.pts.length; } else groups.push({ x, y, pts: [[x, y]] }); }
     const along = (Q, d) => { let acc = 0; for (let k = 1; k < Q.length; k++) { const L = Math.hypot(Q[k][0] - Q[k - 1][0], Q[k][1] - Q[k - 1][1]); if (acc + L >= d) { const t = (d - acc) / (L || 1); return { x: Q[k - 1][0] + (Q[k][0] - Q[k - 1][0]) * t, y: Q[k - 1][1] + (Q[k][1] - Q[k - 1][1]) * t, ux: (Q[k][0] - Q[k - 1][0]) / (L || 1), uy: (Q[k][1] - Q[k - 1][1]) / (L || 1) }; } acc += L; } return null; };
-    const place = (cx, cy, tx, ty, hw, phase) => { // a signal for traffic travelling (tx, ty), its stop line through (cx, cy)
+    const place = (cx, cy, tx, ty, hw, phase, i) => { if (!stops.has(i)) stops.set(i, []); stops.get(i).push({ x: cx, y: cy, tx, ty, ph: phase }); // a signal for traffic travelling (tx, ty), its stop line through (cx, cy)
       const lx = -ty, ly = tx; // (left of the direction of travel)
       bucket(cellOf(cx + lx * (hw + 0.6), cy + ly * (hw + 0.6))).lights.push([cx + lx * (hw + 0.6), cy + ly * (hw + 0.6), -tx, -ty, phase]);
       const a1 = [cx - tx * 0.4, cy - ty * 0.4], a2 = [a1[0] + lx * (hw - 0.2), a1[1] + ly * (hw - 0.2)];
@@ -578,14 +630,14 @@ function indexArea() {
           const Q = out ? roads[i].P : [...roads[i].P].reverse(), at0 = along(Q, Math.max(5, hwMax + 2.5));
           if (!at0) continue;
           const ang = Math.atan2(at0.uy, at0.ux); if (a0 === null) a0 = ang;
-          place(at0.x, at0.y, -at0.ux, -at0.uy, roads[i].hw, (base + (Math.abs(Math.sin(ang - a0)) > 0.7 ? 0.5 : 0)) % 1);
+          place(at0.x, at0.y, -at0.ux, -at0.uy, roads[i].hw, (base + (Math.abs(Math.sin(ang - a0)) > 0.7 ? 0.5 : 0)) % 1, i);
         }
       } else { // a signalled crossing: the nearest road, both ways (as its one-way allows)
         let best = null; for (const [ax, ay, bx, by, hw, i] of segG.get(Math.floor(g.x / 20) + ',' + Math.floor(g.y / 20)) || []) { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((g.x - ax) * vx + (g.y - ay) * vy) / L2)), d = Math.hypot(g.x - ax - vx * t, g.y - ay - vy * t); if (!best || d < best.d) { const L = Math.sqrt(L2); best = { d, px: ax + vx * t, py: ay + vy * t, ux: vx / L, uy: vy / L, hw, i }; } }
         if (!best || best.d > 12) continue;
         const e = R.edges[best.i];
-        if (e.oneway !== -1) place(best.px - best.ux * 2.5, best.py - best.uy * 2.5, best.ux, best.uy, best.hw, base);
-        if (e.oneway !== 1) place(best.px + best.ux * 2.5, best.py + best.uy * 2.5, -best.ux, -best.uy, best.hw, base);
+        if (e.oneway !== -1) place(best.px - best.ux * 2.5, best.py - best.uy * 2.5, best.ux, best.uy, best.hw, base, best.i);
+        if (e.oneway !== 1) place(best.px + best.ux * 2.5, best.py + best.uy * 2.5, -best.ux, -best.uy, best.hw, base, best.i);
       }
     }
   }
@@ -639,6 +691,7 @@ function indexArea() {
     // levelled ground (flatterrain.js carries it at its own height; Drovers Way's 8 m bridleway bridge stood up as a
     // tarmac ramp with a centre line, the owner 2026-11-17)
     const spanLen = r.P.slice(1).reduce((t, q, k) => t + Math.hypot(q[0] - r.P[k][0], q[1] - r.P[k][1]), 0);
+    if (world.cityBr && e.bridge && !e.tunnel && !e.deckModel) return; // (citybridge.js)
     if ((e.bridge || e.tunnel) && !e.off && spanLen >= 12) { const P = r.P, m = P[Math.floor(P.length / 2)]; bucket(cellOf(m[0], m[1])).roads.push({ P, w: r.hw * 2, e: r.e, d0: 0, span: true, ele: e.pts.map((q) => q[2]), parapet: !!e.bridge && !MODEL_PARAPETS.has(e.name), name: e.name }); return; }
     const ta = trim.get(i + 'a') || 0, tb = trim.get(i + 'b') || 0;
     const P = ta || tb ? sub(r.P, ta, tb) : r.P;
@@ -691,7 +744,7 @@ function indexArea() {
     });
     for (const g of gates) bucket(cellOf(g.px, g.py)).gates.push([g.px, g.py, g.ux, g.uy, 2.6, g.lv ?? null]);
   }
-  world.idx = { per, ll, xy, area: true, nearRoad };
+  world.idx = { per, ll, xy, area: true, nearRoad, stops };
   console.info('open world:', per.size, 'squares,', roads.length, 'roads');
 }
 // a name board's look by what the place is (OSM shop= / amenity=): pubs dark with gold serif lettering, cafés cream,
@@ -758,6 +811,7 @@ function applyRidden(ch) {
   ch.ridVer = R.ver;
 }
 function updateArea() {
+  const [nearR, dropR] = reachNow();
   animateLights();
   // with the painted ground the roads are painted (flowing junctions, on the ground); the 3D road layer only without it
   const show3d = !paint.layer || !paint.on;
@@ -768,17 +822,17 @@ function updateArea() {
   if (performance.now() - (world.pfAt || 0) > 500 && viewer?.terrainProvider?.prefetch) { world.pfAt = performance.now(); const P = []; for (let s = -50; s <= 600; s += 50) { const p = route.at(Math.max(0, Math.min(route.length, state.dist + s))); P.push([p.lat, p.lon]); } viewer.terrainProvider.prefetch(P); }
   for (const [k, v] of world.chunks) {
     const [i, j] = k.split(',').map(Number);
-    if (Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - y) > DROP_R) { for (const p of v.prims) viewer.scene.primitives.remove(p); for (const e of v.ents || []) viewer.entities.remove(e); world.chunks.delete(k); }
+    if (Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - y) > dropR) { for (const p of v.prims) viewer.scene.primitives.remove(p); for (const e of v.ents || []) viewer.entities.remove(e); world.chunks.delete(k); }
   }
   if (world.building) return;
   // the nearest missing square to a point a little ahead of the rider
   let next = null, bd = Infinity;
-  const i0 = Math.floor(x / CELL), j0 = Math.floor(y / CELL), n = Math.ceil(NEAR_R / CELL) + 1;
+  const i0 = Math.floor(x / CELL), j0 = Math.floor(y / CELL), n = Math.ceil(nearR / CELL) + 1;
   for (let i = i0 - n; i <= i0 + n; i++) for (let j = j0 - n; j <= j0 + n; j++) {
     const k = i + ',' + j;
     if (world.chunks.has(k)) continue;
     const cx = (i + 0.5) * CELL, cy = (j + 0.5) * CELL;
-    if (Math.hypot(cx - x, cy - y) > NEAR_R) continue;
+    if (Math.hypot(cx - x, cy - y) > nearR) continue;
     const d = Math.hypot(cx - (x + ax) / 2, cy - (y + ay) / 2);
     if (d < bd) { bd = d; next = k; }
   }
@@ -914,8 +968,9 @@ async function buildChunk(c) {
   const roadI = (job.roads || []).map((r) => ({ w: r.w, e: r.e, d0: r.d0 || 0, span: r.span, parapet: r.parapet, name: r.name, Q: r.span ? r.P.map(([x, y], k, A) => { if (k !== 0 && k !== A.length - 1) return [x, y, -1, r.ele[k]]; const o = A[k === 0 ? 1 : A.length - 2], ux = x - o[0], uy = y - o[1], L = Math.hypot(ux, uy) || 1; return [x, y, at(x + (ux / L) * 8, y + (uy / L) * 8), r.ele[k]]; }) : dens(r.P).map(([x, y]) => [x, y, at(x, y)]) }));
   const markI = (job.marks || []).map((m) => ({ w: m.w, e: m.e, Q: m.P.map(([x, y]) => [x, y, at(x, y)]) }));
   const discI = (job.discs || []).map(([x, y, r, j]) => [x, y, r, at(x, y), j]);
-  const kerbI = (job.kerbs || []).map((K) => K.map(([x, y, nx, ny]) => [x, y, nx, ny, at(x, y)]));
+  const kerbI = (job.kerbs || []).map((K) => K.map(([x, y, nx, ny, pw]) => [x, y, nx, ny, at(x, y), pw]));
   const lampI = (job.lamps || []).map(([x, y, nx, ny]) => [x, y, nx, ny, at(x, y)]);
+  const lifeI = (job.life || []).map((q) => [...q, at(q[1], q[2])]);
   const lightI = (job.lights || []).map(([x, y, fx, fy, ph]) => [x, y, fx, fy, ph, at(x, y)]);
   const zebI = (job.zeb || []).map((q) => [q, at((q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2)]);
   const beaconI = (job.beacons || []).map(([x, y]) => [x, y, at(x, y)]);
@@ -936,9 +991,11 @@ async function buildChunk(c) {
   // a ball; a conifer is three stacked, narrowing tiers of needles. Trunks plain bark colour.
   const leafI = [[], [], [], [], [], [], [], []]; // 0-4 broadleaf greens, 5-7 conifer
   const LEAFV = C.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat;
+  const cityT = []; // (London's: citybuild.js)
   job.trees.slice(0, 1400).forEach(([x, y, kind, mh, mcr], i) => {
     const g = H(tI[i]);
     if (g == null) return;
+    if (world.cityNext) { const r = rnd(x, y); cityT.push([x, y, g, mh || (kind === 'scrub' ? 3 : 6 + r * 5), mcr || (kind === 'scrub' ? 1.6 : 2.2 + r * 1.8)]); return; }
     const r = rnd(x, y), r2 = rnd(y, x, 3), r3 = rnd(x, y, 9);
     const s = mh ? mh / (kind === 'conifer' ? 16 : 7.5) : kind === 'scrub' ? 0.45 : kind === 'orchard' ? 0.5 : 0.75 + r * 0.6;
     const E = enu(x, y, g), at3 = (dx, dy, dz) => C.Matrix4.multiplyByTranslation(E, new C.Cartesian3(dx, dy, dz), new C.Matrix4());
@@ -960,9 +1017,11 @@ async function buildChunk(c) {
     }
   });
   // barriers
+  const cityW = [];
   job.barriers.forEach(([x1, y1, x2, y2, t, mh], i) => {
     const a = H(rI[i][0]), b = H(rI[i][1]);
     if (a == null || b == null) return;
+    if (world.cityNext && t !== 'hedge') { cityW.push([x1, y1, x2, y2, t, a, b]); return; }
     const h = mh || (t === 'hedge' ? 1.6 : t === 'fence' ? 1.1 : 1.2), w = t === 'hedge' ? 1.1 : t === 'fence' ? 0.07 : 0.45;
     const [la1, lo1] = ll(x1, y1), [la2, lo2] = ll(x2, y2);
     inst.push(new C.GeometryInstance({ geometry: new C.WallGeometry({ positions: C.Cartesian3.fromDegreesArrayHeights([lo1, la1, a + h, lo2, la2, b + h]), minimumHeights: [a - 0.4, b - 0.4], vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT }), attributes: { color: colour(COL[t] || COL.wall, (rnd(x1, y1) - 0.5) * 0.15) } }));
@@ -977,6 +1036,7 @@ async function buildChunk(c) {
   });
   // buildings
   const blds = []; // for the camera's cut-away (cutAway below)
+  const city = {}; // (London's: atlas -> instances, citybuild.js)
   const styled = {}; // look -> wall instances (buildings.js)
   const signs = []; // shops' name boards (signBoards below)
   job.buildings.forEach((b, i) => {
@@ -991,6 +1051,19 @@ async function buildChunk(c) {
     const ob = obb(b.P), gable = !big && (b.lh ? b.lr - b.lh >= 0.8 : !b.h) && area < 300 && b.roof !== 'flat' && ob && area / ob.area > 0.8 && ob.short < 12; // (measured: pitched where the ridge stands 0.8 m+ over the eaves)
     const RP = gable ? ob.P : null;
     const wallTop = base + h - (gable ? 0 : 0);
+    if (world.cityNext && !b.st && b.ch === 'skip') return; // (a spire's or a ridge's laser level: drawn by the part under it)
+    if (world.cityNext && !b.st && (b.ch || (!/^(church|chapel|cathedral)$/.test(b.k) && b.kind !== 'place_of_worship'))) { // (London: citybuild.js, citychurch.js)
+      try {
+        const g0 = base + 0.3, [la, lo] = ll(b.cx, b.cy), bb = { ...b, area }, stl = cityStyle(bb, la, lo), lh = Math.min(330, b.lh || heightOf(b, area)), bot = b.z0 ? g0 + b.z0 - (b.up ? 0.2 : 0) : base, top = Math.max(bot + 1.5, g0 + lh);
+        const fr = world.idx.nearRoad ? (x, y, nx, ny) => { const q = world.idx.nearRoad(x, y, 40); if (!q) return -1; const dx = q.px - x, dy = q.py - y, L = Math.hypot(dx, dy) || 1; return (dx * nx + dy * ny) / L - L / 60; } : null;
+        const m = b.ch ? cityChurch(bb, ll, { ground: g0, bot, top }, world.cityNext, fr) : cityBuilding(bb, stl, ll, { ground: g0, bot, top, ridge: g0 + Math.max(lh, b.lr || 0) }, world.cityNext, fr); if (!m) return; const ids = [];
+        for (const [k, g] of Object.entries(m.parts)) { if (!g) continue; const wid = id + 'y' + k; ids.push(wid); (city[k] ||= []).push(new C.GeometryInstance({ id: wid, geometry: g, attributes: { show: show(), color: new C.ColorGeometryInstanceAttribute(...(k === 'roof' ? [0.98, 0.97, 0.95] : k === 'shop' ? [1, 1, 1] : stl.tint.map((v) => Math.min(1, v * 0.96))), 1) } })); }
+        if (b.shop && m.front && m.front.L > 3) signs.push({ f: m.front, base, top, fascia: m.shopH ? bot + m.shopH * 0.945 : null, ...b.shop });
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of b.P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        blds.push({ P: b.P, x0, y0, x1, y1, top: m.topZ, ids, hidden: false });
+      } catch (e) { world.cityErr = String(e); }
+      return;
+    }
     try {
       // walls in the look of what the building is (buildings.js): brick / render houses, shopfronts, pubs, stone churches...
       const style = styleOf({ ...b, area }, r), wids = [];
@@ -1028,6 +1101,9 @@ async function buildChunk(c) {
   if (inst.length) prims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: inst, appearance: new C.PerInstanceColorAppearance({ flat: false, translucent: false, closed: false }), asynchronous: true, allowPicking: false, releaseGeometryInstances: true, shadows: shadowMode() })));
   if (roofs.length) for (const pr of pitchedRoofs(roofs, ll)) prims.push(viewer.scene.primitives.add(pr));
   // (compressVertices off: texture coordinates run past 1 along walls, which the packing assumes they don't)
+  for (const q of [...cityTrees(cityT, ll), ...cityBarriers(cityW, ll), ...cityLife(lifeI.map((q) => [...q.slice(0, 5), H(q[5])]).filter((q) => q[5] != null), ll)]) (city[q.look] ||= []).push(new C.GeometryInstance({ geometry: q.geometry, attributes: { color: new C.ColorGeometryInstanceAttribute(...q.tint.map((v) => Math.min(1, v * 0.9)), 1) } }));
+  if (lifeI.length) { const g = lifeShade(lifeI.map((q) => [...q.slice(0, 5), H(q[5])]).filter((q) => q[5] != null), ll); if (g) (city.shade ||= []).push(new C.GeometryInstance({ geometry: g })); }
+  for (const [k, gi] of Object.entries(city)) prims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: gi, appearance: cityLooks(viewer.scene.context)[k], asynchronous: true, allowPicking: false, releaseGeometryInstances: true, compressVertices: false, shadows: shadowMode() })));
   for (const [look, gi] of Object.entries(styled)) prims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: gi, appearance: looks()[look], asynchronous: true, allowPicking: false, releaseGeometryInstances: true, compressVertices: false, shadows: shadowMode() })));
   // open world: the area's roads as flat strips a few cm over the terrain heights, pulled towards the camera so the
   // coarse terrain between samples doesn't poke through (draped GroundPrimitives were far too slow: 3 fps in town)
@@ -1151,7 +1227,7 @@ async function buildChunk(c) {
       else if (sc.icon) { g.font = '34px sans-serif'; g.textAlign = 'center'; g.fillText(sc.icon, 40, y0 + RH / 2 + 2); }
       // the board: along the front wall's middle, proud of it, over the shopfront (as long as the frontage allows)
       const L = Math.min(f.L * 0.86, Math.max(3, Math.min(11, text.length * 0.42 + 1.5))), ux = (f.b[0] - f.a[0]) / f.L, uy = (f.b[1] - f.a[1]) / f.L;
-      const mx = (f.a[0] + f.b[0]) / 2 + f.nx * 0.14, my = (f.a[1] + f.b[1]) / 2 + f.ny * 0.14, z1 = Math.min(sg.base + 0.3 + 4.02, sg.top - 0.15), z0 = z1 - 0.72; // (single-storey shops: just under the roofline)
+      const mx = (f.a[0] + f.b[0]) / 2 + f.nx * 0.14, my = (f.a[1] + f.b[1]) / 2 + f.ny * 0.14, z1 = sg.fascia || Math.min(sg.base + 0.3 + 4.02, sg.top - 0.15), z0 = z1 - (sg.fascia ? 0.7 : 0.72); // (single-storey shops: just under the roofline)
       if (sg.top - sg.base < 3.2) return;
       const b0 = pos.length / 3;
       for (const [s1, z] of [[-1, z0], [1, z0], [1, z1], [-1, z1]]) { const [la, lo] = ll(mx + ux * s1 * L / 2, my + uy * s1 * L / 2), c3 = C.Cartesian3.fromDegrees(lo, la, z); pos.push(c3.x, c3.y, c3.z); }
@@ -1326,17 +1402,19 @@ async function buildChunk(c) {
   // raised pavements: kerb face and top (light concrete), the pavement's paving at +13 cm, its back edge down to the ground
   const kerbPrims = [];
   if (kerbI.length) {
-    const UP = 0.13, KW = 0.15, PW = 1.75, lift3 = 0.02;
+    const UP = 0.13, KW = 0.15, lift3 = 0.02;
     const kp = [], kidx = [], pp = [], pst = [], pidx = [];
     const put = (arr, x, y, h) => { const [la, lo] = ll(x, y), c = C.Cartesian3.fromDegrees(lo, la, h); arr.push(c.x, c.y, c.z); return arr.length / 3 - 1; };
     for (const K of kerbI) {
       const pts = K.map(([x, y, nx, ny, i]) => [x, y, nx, ny, H(i)]).filter((q) => q[4] != null);
       if (pts.length < 2) continue;
+      const PW = K[0][5] ?? 1.75, bare = PW === 0; // (bare: a kerb stone only, a city's)
       let along = 0, prevK = null, prevP = null;
       pts.forEach(([x, y, nx, ny, h], k) => {
         if (k) along += Math.hypot(x - pts[k - 1][0], y - pts[k - 1][1]);
-        const t = h + UP + lift3;
+        const t = h + (bare ? 0.1 : UP) + lift3;
         const k0 = put(kp, x, y, h - 0.25), k1 = put(kp, x, y, t), k2 = put(kp, x + nx * KW, y + ny * KW, t); // face bottom, face top, kerb top's back
+        if (bare) { const k3 = put(kp, x + nx * KW, y + ny * KW, h - 0.1); if (prevK) kidx.push(prevK[0], k0, prevK[1], prevK[1], k0, k1, prevK[1], k1, prevK[2], prevK[2], k1, k2, prevK[2], k2, prevK[3], prevK[3], k2, k3); prevK = [k0, k1, k2, k3]; return; }
         const b0 = pp.length / 3; put(pp, x + nx * KW, y + ny * KW, t); put(pp, x + nx * PW, y + ny * PW, t); put(pp, x + nx * PW, y + ny * PW, h - 0.25);
         pst.push(along / 2.4, 0, along / 2.4, (PW - KW) / 2.4, along / 2.4, (PW - KW + 0.38) / 2.4);
         if (prevK) { kidx.push(prevK[0], k0, prevK[1], prevK[1], k0, k1, prevK[1], k1, prevK[2], prevK[2], k1, k2); pidx.push(prevP, b0, prevP + 1, prevP + 1, b0, b0 + 1, prevP + 1, b0 + 1, prevP + 2, prevP + 2, b0 + 1, b0 + 2); }
@@ -1345,7 +1423,7 @@ async function buildChunk(c) {
     }
     const geo = (pos, idx, st) => { const at2 = { position: new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: new Float64Array(pos) }) }; if (st) at2.st = new C.GeometryAttribute({ componentDatatype: C.ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: new Float32Array(st) }); const g = new C.Geometry({ attributes: at2, indices: new Uint32Array(idx), primitiveType: C.PrimitiveType.TRIANGLES, boundingSphere: C.BoundingSphere.fromVertices(pos) }); C.GeometryPipeline.computeNormal(g); return g; };
     const rs = { depthTest: { enabled: true }, cull: { enabled: false }, polygonOffset: { enabled: true, factor: -2, units: -30 } };
-    if (kidx.length) kerbPrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry: geo(kp, kidx), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(new C.Color(0.78, 0.77, 0.74, 1)) } }), appearance: new C.PerInstanceColorAppearance({ flat: false, translucent: false, closed: false, faceForward: true, renderState: rs }), asynchronous: false, allowPicking: false, compressVertices: false, shadows: C.ShadowMode.DISABLED })));
+    if (kidx.length) kerbPrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry: geo(kp, kidx), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(world.cityNext ? new C.Color(0.62, 0.61, 0.58, 1) : new C.Color(0.78, 0.77, 0.74, 1)) } }), appearance: new C.PerInstanceColorAppearance({ flat: false, translucent: false, closed: false, faceForward: true, renderState: rs }), asynchronous: false, allowPicking: false, compressVertices: false, shadows: C.ShadowMode.DISABLED })));
     if (pidx.length) kerbPrims.push(viewer.scene.primitives.add(new C.Primitive({ geometryInstances: new C.GeometryInstance({ geometry: geo(pp, pidx, pst) }), appearance: pavingLook(rs), asynchronous: false, allowPicking: false, compressVertices: false, shadows: C.ShadowMode.DISABLED })));
     prims.push(...kerbPrims);
   }
@@ -1419,7 +1497,7 @@ export function updateWorld() {
   updateWorldLandmarks();
   if (!state.lite || !viewer || !route) return;
   if (world.idx && world.chunks.size && performance.now() - (world.cutAt || 0) > 200) { world.cutAt = performance.now(); cutAway(); }
-  if (world.idx?.area) { world.forRoute = route; world.keepBefore = null; updateArea(); return; } // open world: by map square
+  if (world.idx?.area) { world.forRoute = route; world.keepBefore = null; updateArea(); if (world.data.flavour === 'london') try { updateTraffic(world.data, world.idx, world.terrainOff, (ph) => lightState(ph) === 2); updateWalkers(world.data, world.idx, world.terrainOff); } catch (e) { if (!world.trafficErr) { world.trafficErr = String(e.stack || e); console.warn('traffic', e); } } return; } // open world: by map square
   if (world.forRoute !== route) { // a turn round or an editor change gave a new route object: the old positions no longer hold
     if (world.data && world.keepBefore != null) {
       // open world (openworld.js): the route only changed beyond keepBefore, so chunks wholly before it stay

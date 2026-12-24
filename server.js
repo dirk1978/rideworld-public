@@ -509,7 +509,8 @@ async function api(req, res, p, user) {
   // data/clips/<user>/ and copied to the 4TB share beside the photos. Only the rider can fetch their clips.
   if (p === '/api/clips' && m === 'POST') {
     const b = await readBody(req, 4096), id = crypto.randomBytes(8).toString('hex');
-    clips.set(id, { user: user.username, route: String(b.route || 'Ride').slice(0, 80), bytes: 0, at: Date.now() });
+    // (mp4: a finished video from the studio, app/replay.js, made in the browser: kept as it is, no conversion)
+    clips.set(id, { user: user.username, route: String(b.route || 'Ride').slice(0, 80), bytes: 0, at: Date.now(), mp4: !!b.mp4 });
     return json(res, 200, { id });
   }
   if (/^\/api\/clips\/[0-9a-f]{16}\/part$/.test(p) && m === 'POST') {
@@ -519,13 +520,23 @@ async function api(req, res, p, user) {
     if (c.bytes + buf.length > 300 * 1024 * 1024) return json(res, 413, { error: 'Clip too big' });
     const dir = path.join(__dirname, 'data', 'clips', user.username.replace(/[^\w.-]/g, '_'));
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(path.join(dir, id + '.webm'), buf, { mode: 0o600 });
+    fs.appendFileSync(path.join(dir, id + (c.mp4 ? '.mp4.part' : '.webm')), buf, { mode: 0o600 });
     c.bytes += buf.length;
     if (b.last) {
       // browsers only record WebM; Strava (and phones) want MP4 (the owner 2026-11-16): converted here with ffmpeg (H.264,
       // constant 30 fps, fast start), in the background; the MP4 then goes to the 4TB share beside the day's photos
       const now = new Date(), name = c.route.replace(/[^\w\- ']+/g, '').trim().slice(0, 60) || 'Ride';
       const src = path.join(dir, id + '.webm'), mp4 = path.join(dir, id + '.mp4');
+      const toShare = () => {
+        try {
+          if (fs.existsSync(path.dirname(PHOTO_DIR))) {
+            const d2 = path.join(PHOTO_DIR, user.username, `${now.toISOString().slice(0, 10)} ${name}`);
+            fs.mkdirSync(d2, { recursive: true });
+            fs.copyFileSync(mp4, path.join(d2, `${now.toISOString().slice(11, 19).replace(/:/g, '-')} ${c.mp4 ? 'video' : 'clip'}.mp4`));
+          }
+        } catch (e) { console.error('clip copy', e.message); }
+      };
+      if (c.mp4) { fs.renameSync(mp4 + '.part', mp4); toShare(); } else
       require('child_process').execFile('nice', ['-n', '10', 'ffmpeg', '-loglevel', 'error', '-y', '-i', src, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', '30', '-fps_mode', 'cfr', '-movflags', '+faststart', mp4 + '.tmp.mp4'], { timeout: 15 * 60 * 1000 }, (err, so, se) => {
         if (err) { console.error('clip mp4', id, err.message, String(se).slice(0, 300)); return; }
         try {

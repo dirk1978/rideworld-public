@@ -50,6 +50,7 @@ import { initOpenWorld, startOpenWorld, updateOpenWorld, surfaceNow } from './ap
 import { initSatnav, updateSatnav } from './app/satnav.js';
 import { initPaint } from './app/paint.js';
 import { initClips } from './app/clips.js';
+import { initStudio, recordReplay, replayLoop } from './app/replay.js';
 import { initKitPreview } from './app/kitpreview.js';
 import { updateEarthworks } from './app/earthworks.js';
 import { initTouchMenu } from './app/touchmenu.js';
@@ -109,9 +110,12 @@ function simulateRider(dt, grade) {
 
 // ---------- ride loop ----------
 let last = performance.now();
+// while the video studio is open (app/replay.js): no physics or trainer, the replayed position, the scenery following it
+const sceneryUpdate = () => { updateArches(); updateCleanRoad(); updateLandmarks(); updateEarthworks(); updateTunnels(); updateWorld(); updateLine(); };
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (state.replay) { replayLoop(now, dt, sceneryUpdate); requestAnimationFrame(loop); return; }
 
   const sim = $('cfg-sim').checked;
   if (sim && state.riding) state.simUsed = true; // a simulated ride: never kept in My rides, as a ghost or on Strava
@@ -215,6 +219,8 @@ function loop(now) {
   rideSound(bike.v * ((state.riding && state.band) || 1), cadence, watts, world.data, surfaceNow()); // (app/audio.js)
   updateHud(sim ? watts : watts3s, hr, cadence, grade, dt); // the simulator's watts are exact: no lag on ↑/↓
   if (Math.floor(now / 250) !== state.lastProfileDraw) { state.lastProfileDraw = Math.floor(now / 250); drawProfile(); } // 4 a second: the other riders' dots move on it
+  // the replay of the ride, for smooth videos afterwards (app/replay.js): while moving
+  recordReplay(dt, state.riding || (state.finished && bike.v > 0.05), { v: bike.v * (state.band || 1), p: sim ? watts : watts3s, hr, g: grade });
   requestAnimationFrame(loop);
 }
 // ---------- start-up, in the original order ----------
@@ -453,7 +459,8 @@ initOpenWorld(); // ← / → choose the way at open-world junctions
 initSatnav(); // 🧭 Go to… (/): find a place, the junctions take you there
 initGears(); // virtual gears (Advanced; app/gearsui.js)
 initPaint(); // open worlds: painted ground or the satellite photo (G)
-initClips(); // ride clips: V or the remote
+initClips(); // V or the remote: mark a moment for a video
+initStudio(); // 🎬 Make a video (app/replay.js)
 initKitPreview(); // the live rider preview on the setup screen
 // Finish ride, any time once riding (Zwift style): the summary, then save / Strava
 $('btn-finish').addEventListener('click', () => openPanel());

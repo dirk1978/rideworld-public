@@ -1,7 +1,8 @@
 // The painted ground's drawing (2026-11-23, split out of paint.js): textures, the world file gridded for lookups
-// (prepare) and one tile (drawTile). No imports and no DOM, so the same code paints on the page or in a Web Worker
+// (prepare) and one tile (drawTile; a city's: paintcity.js). No DOM, so the same code paints on the page or in a Web Worker
 // (paintworker.js, OffscreenCanvas): the owner 2026-11-23, "the road drawing late or staying blurred for too long".
 // London's tiles took up to 51 ms each on the main thread, inside Cesium's ~5 ms a frame of tile loading.
+import { drawCity, prepareCity } from './paintcity.js';
 export const mkCanvas = (w, h = w) => { if (typeof document === 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }; // (the page: a real canvas, which Cesium materials accept)
 const R = 6378137;
 const mx = (lon) => (lon * Math.PI / 180) * R, my = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * R;
@@ -160,6 +161,7 @@ export function prepare(W) {
   trees.forEach((t, i) => { const k = key(Math.floor(t[0] / cellM), Math.floor(t[1] / cellM)); if (!grid.has(k)) grid.set(k, { land: [], lines: [], roads: [], roofs: [], trees: [], water: [] }); grid.get(k).trees.push(i); });
   // k: ground metres per Mercator metre here (cos of the latitude), for widths and texture sizes
   D = { water, box: { x0: mx(box.w), x1: mx(box.e), y0: my(box.s), y1: my(box.n) }, land, lines, roads, roofs, trees, grid, cellM, k: Math.cos((((box.s + box.n) / 2) * Math.PI) / 180), city: W.flavour === 'london' }; // (city: paved ground, London)
+  if (D.city) prepareCity(W, D, P);
 }
 const CITYPAVED = /^(residential|retail|industrial|civic)$/; // (in a city these are streets and yards, not lawns)
 function gather(kind, x0, y0, x1, y1) {
@@ -182,6 +184,7 @@ export function drawTile(w, s, e, n) { // (degrees)
   const pat = (name) => { const p = g.createPattern(T[name] || T.grass, 'repeat'), per = (REPEAT[name] || REPEAT.default) / D.k / mpp, sc = per / (T[name] || T.grass).width; p.setTransform(new DOMMatrix().translate(((-x0 / mpp) % per), ((y1 / mpp) % per)).scale(sc)); return p; };
   // only inside the open world's square (outside, the photo shows through)
   g.save(); g.beginPath(); g.rect(px(D.box.x0), py(D.box.y1), px(D.box.x1) - px(D.box.x0), py(D.box.y0) - py(D.box.y1)); g.clip();
+  if (D.city) { drawCity({ g, D, x0, y1, mpp, SIZE, px, py, path, gather, m: 40 * mpp + 30 }); g.restore(); return c; } // (London)
   g.fillStyle = pat(D.city ? 'city' : 'grass'); g.fillRect(0, 0, SIZE, SIZE);
   const m = 40 * mpp + 30; // (a margin, for road widths and canopies over the tile's edge)
   // green land first, then tufts of grass over it close up (2026-11-16: smooth paint looked flat next to Zwift's grass),

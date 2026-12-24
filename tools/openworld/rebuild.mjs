@@ -24,11 +24,14 @@ try {
   if (!b?.box) throw new Error('no build settings in the world file (build it once with build.mjs first)');
   const next = id + '-next';
   run('build.mjs', [next, b.name || id, b.box.s, b.box.w, b.box.n, b.box.e, ...(b.mask ? ['--mask', b.mask] : []), ...(b.start ? ['--start', b.start] : []), '--edits', id, '--keep-trees', id, '--cached'], 'roads and buildings');
+  run('solveheights.mjs', [path.join(D, next + '.json'), '--options', id], 'road heights settled together'); // (worlds with the solveHeights option)
   run('extras.mjs', [next, '--edits', id], 'traffic lights, crossings, shops');
   run('bheights.mjs', [next], 'building heights');
+  for (const [t, what] of [['standing', 'what really stands'], ['streetwidths', 'street widths'], ['massing', 'building shapes'], ['churches', 'churches'], ['citytrees', 'street trees']]) run(t + '.mjs', [path.join(D, next + '.json'), '--options', id], what); // (cities: options massing / streetWidths)
   run('landmarks.mjs', [next, id], 'landmark models');
   { const o = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'openworld', 'options', id + '.json'), 'utf8')); if (o.canal) run('canal.mjs', [next, '--cfg', id, '--write'], 'canal locks and pounds'); if (o.footbridges) run('footbridges.mjs', [next, '--cfg', id, '--write'], 'footbridges over motorways'); }
   if (fs.existsSync(path.join(ROOT, 'tools', 'openworld', 'handbridges', id + '.json'))) run('handbridges.mjs', [next, '--cfg', id, '--write'], 'hand-drawn bridges'); // (after landmarks: it adds its own)
+  run('cityslim.mjs', [path.join(D, next + '.json')], 'packing');
   status('running', 'swapping in');
   for (const [dir, ext] of [[D, '.json'], [path.join(ROOT, 'data', 'routes'), '.gpx']]) {
     const cur = path.join(dir, id + ext), nw = path.join(dir, next + ext);
@@ -36,6 +39,7 @@ try {
     fs.renameSync(nw, cur);
   }
   fs.utimesSync(path.join(D, id + '.json'), new Date(), new Date()); // (newer than the GPX: lib/world.js keeps it)
+  run('dtmfill.mjs', [id], 'holes in the ground under roads filled');
   // (the pre-plotted rides' plans are road numbers in THIS world file: re-plan them, routes.json kept first as .prev-rides)
   if (fs.existsSync(path.join(ROOT, 'tools', 'openworld', 'rides', id + '.json'))) { fs.copyFileSync(path.join(ROOT, 'data', 'routes.json'), path.join(ROOT, 'data', 'routes.json.prev-rides')); run('rides.mjs', [id, '--write'], 'pre-plotted rides re-planned'); }
   lines.push('swapped in');

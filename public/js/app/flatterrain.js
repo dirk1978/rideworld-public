@@ -19,6 +19,17 @@ const N = 65, PAD = 8, M = N + 2 * PAD; // the grid, and a margin round it (cent
 const BLK = 128, BLOCK_LEVEL = 16; // (dtm blocks: cells a side = 256 m, the most lib/dtm.js serves in one piece (n <= 129); the first level cut from them)
 const MAXL = 18; // our deepest level inside the box (~0.7 m spacing; 19 cost 5 fps on the GTX 650)
 
+// Level ground everywhere, needing no key or cloud service (2026-12-24): what lies under and round an open world on a server
+// with no Cesium ion token. The world's own LIDAR ground goes on top (FlatRoadTerrain below); only the distance outside it is flat.
+export function plainTerrain() {
+  const ts = new C.GeographicTilingScheme(), TOP = 10, av = new C.TileAvailability(ts, TOP);
+  for (let l = 0; l <= TOP; l++) av.addAvailableTileRange(l, 0, 0, ts.getNumberOfXTilesAtLevel(l) - 1, ts.getNumberOfYTilesAtLevel(l) - 1);
+  const e0 = C.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(ts.ellipsoid, 65, ts.getNumberOfXTilesAtLevel(0));
+  return { plain: true, tilingScheme: ts, availability: av, credit: undefined, errorEvent: new C.Event(), hasWaterMask: false, hasVertexNormals: false, ready: true,
+    getLevelMaximumGeometricError: (l) => e0 / (1 << l), getTileDataAvailable: (x, y, l) => l <= TOP, loadTileDataAvailability: () => undefined,
+    requestTileGeometry: (x, y, l) => Promise.resolve(new C.HeightmapTerrainData({ buffer: new Float32Array(17 * 17), width: 17, height: 17, childTileMask: l < TOP ? 15 : 0 })) };
+}
+
 function inPolyDeg(P, lat, lon) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [yi, xi] = P[i], [yj, xj] = P[j]; if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c; } return c; }
 export class FlatRoadTerrain {
   // roads: [{ pts: [[lat, lon, ele]], hw (half width to level, m) }]; box { s, w, n, e }; off: terrain height - LIDAR height
@@ -167,6 +178,7 @@ export class FlatRoadTerrain {
         }
       }
     }
+    if (this.inner.plain) H.fill(0); // (no cloud terrain: level ground outside the survey)
     // gaps (the margin beyond the real tile): nearest filled value along the row, then the column
     for (let r = 0; r < M; r++) { let last = NaN; for (let c = 0; c < M; c++) { const v = H[r * M + c]; if (v === v) last = v; else if (last === last) H[r * M + c] = last; } last = NaN; for (let c = M - 1; c >= 0; c--) { const v = H[r * M + c]; if (v === v) last = v; else if (last === last) H[r * M + c] = last; } }
     for (let c = 0; c < M; c++) { let last = NaN; for (let r = 0; r < M; r++) { const v = H[r * M + c]; if (v === v) last = v; else if (last === last) H[r * M + c] = last; } last = NaN; for (let r = M - 1; r >= 0; r--) { const v = H[r * M + c]; if (v === v) last = v; else if (last === last) H[r * M + c] = last; } }

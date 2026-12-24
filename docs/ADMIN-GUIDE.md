@@ -370,9 +370,19 @@ power / heart rate / speed. It works over mobile data too if the server is reach
 - **Photos**: P any time, and a few taken automatically per ride. If the rider shares the tab when asked at Go ride, the
   photos include everything on screen. Each ride with photos gets a **share page** `/share/<code>`: a plain public page
   with the photos and the ride's numbers (deleting the ride removes it).
-- **Clips**: V (or the remote) records 20 s to 5 min (⚙ Advanced → Ride clips), converted to MP4 on the server with
-  **ffmpeg** (in the Docker image; install it otherwise: `apt install ffmpeg` / `brew install ffmpeg`). Without ffmpeg
-  clips stay WebM.
+- **Videos (the studio)**: every ride is recorded as a replay in the browser (positions, camera, bike pose, other
+  riders, 12 times a second). **🎬 Make a video** (B, the pause bar, the ⋯ menu or the finish panel) pauses the ride and
+  shows it as a timeline: drag to choose any part (moments marked with **V** or the remote's ⏺ are flagged), pick a
+  camera (as ridden, or any view, including Orbit, Sweep and Fly-by), 30 or 60 fps, slow motion, an optional stats
+  strip. **Make the video** draws it again frame by frame at 1920 × 1080 and the finest detail, waiting for each frame's
+  scenery to load, then encodes an MP4 in the browser (WebCodecs; Chrome or Edge) to save at once; it's also kept in My
+  rides → Ride clips. Rendering takes a few minutes per 30 s on an ordinary PC. **📸 Photo here** makes a 2560 × 1440
+  photo of any moment, kept with the ride's photos. **✨ Highlights**: the studio scores the whole ride (speed, fast
+  descents, power, cornering, riders close by, marked moments) and suggests the best bits; **✨ Make my highlights** on
+  the finish panel strings the best 8 s pieces into one video with the Director camera and starts rendering. The replay
+  lives in the page: make videos before leaving the ride.
+- **Live clips** (Shift+V) record the screen as it is, converted to MP4 on the server with **ffmpeg** (in the Docker
+  image; otherwise `apt install ffmpeg` / `brew install ffmpeg`).
 - **Strava**: one-click upload once the admin has set up a Strava app ([section 4](#4-keys-google-cesium-ion-strava)),
   otherwise riders save the .fit and upload it on strava.com.
 - **Music**: riders paste a YouTube or YouTube Music link; the player and controls sit on screen.
@@ -396,7 +406,7 @@ power / heart rate / speed. It works over mobile data too if the server is reach
   `chrome://gpu`: Chrome may be drawing in software.
 - **Phones and tablets** have their own layout and touch controls. **On screen** (setup) hides panels per device.
 - **Sensors**: Bluetooth (FTMS trainers, Cycling Power meters, heart-rate straps, with battery levels) and ANT+ USB
-  sticks (FE-C trainers, power, heart rate). Sensors are remembered and reconnect. On Windows an ANT+ stick needs the
+  sticks (FE-C trainers, heart rate, cadence). Sensors are remembered and reconnect. On Windows an ANT+ stick needs the
   WinUSB driver for the browser to see it (Zadig; the app has a how-to video). Only one app can control a trainer.
 - **Virtual gears** (⚙ Advanced): 24 gears for a Zwift Cog or any single-speed setup ([ and ], or the remote).
 - **Trainer difficulty** (⚙ Advanced): how much of each climb the trainer gives (50% = Zwift's default).

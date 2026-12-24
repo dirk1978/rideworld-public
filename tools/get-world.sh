@@ -22,8 +22,8 @@ echo "Downloading $ID (tens of MB)…"
 curl -fL --progress-bar "$WORLDS_URL/$ID.tar.gz" -o "$TMP/w.tar.gz"
 tar -xzf "$TMP/w.tar.gz" -C "$TMP"
 mkdir -p data/world data/routes && chmod 700 data
-cp "$TMP"/world/* data/world/
 cp "$TMP"/routes/* data/routes/
+cp "$TMP"/world/* data/world/ # (after the routes: a world older than its GPX counts as out of date)
 # (before the server's first start there's no route list yet: make it with the starter routes first, as the server would,
 # or they'd never be added)
 [ -s data/routes.json ] || node -e 'require("./lib/routes").seed()'

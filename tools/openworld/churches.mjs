@@ -1,0 +1,26 @@
+// What each part of a church is (2026-12-22, options `massing`; after massing.mjs, which cut its shape into the laser's
+// levels): tower, spire, nave, or a flat-roofed aisle. public/js/app/citychurch.js draws them.
+//   b.ch = 'tower' (b.sp: spire top over the ground) | 'nave' | 'flat' | 'skip' (levels inside a spire or a pitched roof);  b.cs = style
+// node tools/openworld/churches.mjs <world file> [--options <id>]
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), args = process.argv.slice(2), file = args[0], id = args.includes('--options') ? args[args.indexOf('--options') + 1] : path.basename(file, '.json').replace(/-next$/, '');
+let on = false; try { on = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/openworld/options', id + '.json'), 'utf8')).massing; } catch {}
+if (!on) { console.log('churches: not on for', id); process.exit(0); }
+const W = JSON.parse(fs.readFileSync(file, 'utf8')), groups = new Map(); let solo = 0;
+W.buildings.forEach((b, i) => { delete b.ch; delete b.sp; delete b.cs; if (!/^(church|chapel|cathedral)$/.test(b.k) || b.st) return; const k = b.sid || 'x' + i; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); if (!b.sid) solo++; });
+const M = (b) => { const o = b.pts[0], P = b.pts.map((p) => [(p[1] - o[1]) * 111320 * Math.cos((o[0] * Math.PI) / 180), (p[0] - o[0]) * 110540]); if (Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < 0.05) P.pop(); let A = 0, X = 0, Y = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length], c = p[0] * q[1] - q[0] * p[1]; A += c; X += (p[0] + q[0]) * c; Y += (p[1] + q[1]) * c; }); A /= 2; let bb = null; P.forEach((a, i) => { const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - a[0], q[1] - a[1]); if (l < 0.5) return; const ux = (q[0] - a[0]) / l, uy = (q[1] - a[1]) / l, U = P.map((p) => p[0] * ux + p[1] * uy), V = P.map((p) => p[1] * ux - p[0] * uy), w = Math.max(...U) - Math.min(...U), h = Math.max(...V) - Math.min(...V); if (!bb || w * h < bb.A) bb = { A: w * h, l: Math.max(w, h), w: Math.min(w, h) }; });
+  const c = Math.abs(A) > 0.5 ? [X / (6 * A), Y / (6 * A)] : [0, 0]; return { b, A: Math.abs(A), fill: bb ? Math.abs(A) / bb.A : 0, l: bb?.l || 1, w: bb?.w || 1, z0: b.z0 || 0, z1: b.lh || b.h || 8, c: [o[0] + c[1] / 110540, o[1] + c[0] / (111320 * Math.cos((o[0] * Math.PI) / 180))] }; };
+const inside = (p, b) => { let c = false; const P = b.pts; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][0] > p[0]) !== (P[j][0] > p[0]) && p[1] < ((P[j][1] - P[i][1]) * (p[0] - P[i][0])) / (P[j][0] - P[i][0]) + P[i][1]) c = !c; return c; };
+const n = { tower: 0, spire: 0, nave: 0, flat: 0, skip: 0 }; for (const g of groups.values()) {
+  const Q = g.map(M).sort((a, b) => a.z1 - b.z1), hi = Math.max(...Q.map((q) => q.z1)), body = Math.max(Q.reduce((p, q) => (q.A > p.A ? q : p)).z1, ...Q.filter((q) => q.A > 170).map((q) => q.z1)); let tower = null;
+  // the tower: compact, standing well over the body of the church (or tall and thin by itself), the widest such level
+  for (const q of Q) if ((q.b.up || q.A < 120) && q.A > 9 && q.A < 175 && q.l / q.w < 1.7 && q.z1 > 9 && q.z1 > 1.35 * Math.sqrt(q.A) && (q.z1 - q.z0 > 0.38 * Math.sqrt(q.A) || q.z1 >= hi - 0.1) && (Q.length === 1 ? q.z1 > 1.6 * Math.sqrt(q.A) : q.z1 > body * 1.12 || (q.z1 >= hi - 0.1 && q.A < 90))) { if (!tower || (q.A > tower.A && q.z1 > tower.z1 * 0.72) || (q.A > 30 && tower.A < 20)) tower = q; }
+  if (tower) { const chain = Q.filter((q) => q !== tower && q.b.up && q.z0 >= tower.z1 - 1.5 && q.A < tower.A && inside(q.c, tower.b)); if (chain.length) { // levels stacked on it, each smaller: a spire (or the tower's own next stage when it hardly narrows)
+      const wide = chain.filter((q) => q.A > tower.A * 0.72); tower.b.lh = tower.z1; for (const q of wide) { tower.b.lh = Math.max(tower.b.lh, q.z1); tower.b.lr = tower.b.lh; q.b.ch = 'skip'; } const thin = chain.filter((q) => q.A <= tower.A * 0.72); if (thin.length) { const z = Math.max(...thin.map((q) => q.z1)); if (z - tower.b.lh > 2) { tower.b.sp = +z.toFixed(1); n.spire++; } for (const q of thin) q.b.ch = 'skip'; } }
+    tower.b.ch = 'tower'; }
+  for (const q of Q) { if (q.b.ch) continue; q.b.ch = q.fill > 0.7 && q.w > 4 && q.w < 24 && q.A > 45 && q.l / q.w > 1.15 && !q.b.cut ? 'nave' : 'flat'; }
+  // a long strip along the middle of a pitched part is just the top of its roof
+  for (const q of Q) if (q.b.ch === 'nave' && q.b.up) { const p = Q.find((o) => o !== q && o.b.ch === 'nave' && Math.abs((o.tz ?? o.z1) - q.z0) < 0.3 && q.z1 - o.z1 < o.w * 0.5 && q.w < o.w * 0.62 && q.l > o.l * 0.45 && inside(q.c, o.b)); if (p) { p.tz = q.z1; p.b.lh = p.b.lr = +((p.z1 + q.z1) / 2).toFixed(1); q.b.ch = 'skip'; } }
+  const [la, lo] = Q.at(-1).c, city = la > 51.508 && la < 51.5195 && lo > -0.122 && lo < -0.073, h = Math.abs(Math.sin(la * 9e3 + lo * 7e3) * 43758.5) % 1, cs = city ? (h < 0.85 ? 'wren' : 'church') : h < 0.62 ? 'church' : h < 0.9 ? 'churchbrick' : 'wren'; for (const q of Q) { if (cs !== 'church') q.b.cs = cs; n[q.b.ch]++; } }
+fs.writeFileSync(file + '.tmp', JSON.stringify(W), { mode: 0o600 }); fs.renameSync(file + '.tmp', file);
+console.log(`churches ${id}: ${groups.size} (${solo} without laser levels)`, JSON.stringify(n));

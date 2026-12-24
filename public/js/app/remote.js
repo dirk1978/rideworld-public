@@ -13,7 +13,8 @@ import { snapNow } from './shots.js';
 import { roadGrade } from './survey.js';
 import { remoteReports, reportCancel, reportCapture, reportSend } from './report.js';
 import { kg } from './core.js';
-import { clipStatus, toggleClip } from './clips.js';
+import { clipStatus } from './clips.js';
+import { markMoment, momentStatus } from './replay.js';
 import { choose, ow, turnRound, clearNav, navStatus } from './openworld.js';
 import { search as navSearch, go as navGo, jump as navJump } from './satnav.js';
 import { gears, shift } from './gearsui.js';
@@ -31,7 +32,7 @@ const COMMANDS = {
   clean: () => key('k'), music: () => music.toggle(), next: () => music.next(), prev: () => music.prev(), musicpick: (m) => { playRecent(m.n); setTimeout(sendNow, 1500); },
   easier: () => click('wo-easier'), harder: () => click('wo-harder'), skip: () => click('wo-skip'), erg: () => click('wo-erg'),
   up: () => key('w'), down: () => key('s'), // (W / S: ↑ also picks the way at open-world junctions)
-  way: (m) => choose({ n: m.n }), uturn: () => turnRound(), rec: () => toggleClip(),
+  way: (m) => choose({ n: m.n }), uturn: () => turnRound(), rec: () => markMoment(), // (2026-11-28: a moment for a smooth video afterwards, not a live recording)
   // satnav from the phone (the owner 2026-11-16: "RC is probably the most useful here")
   navq: (m) => { rnav.q = String(m.q || '').slice(0, 60); rnav.results = ow.on ? navSearch(rnav.q).slice(0, 10) : []; rnav.at = Date.now(); sendNow(); },
   navgo: (m) => { const p = rnav.results[m.n]; if (p) { navGo(p); rnav.results = []; rnav.q = ''; } sendNow(); },
@@ -71,7 +72,7 @@ function status() {
     where: route && Number.isFinite(state.dist) ? (() => { const p = route.at(state.dist); return { route: route.name, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5), d: Math.round(state.dist), of: Math.round(route.length), secs: Math.round(state.elapsed || 0) }; })() : null,
     // an open-world junction coming up (big buttons on the phone) and the clip recorder
     junction: ow.on && ow.shown ? { m: Math.max(0, Math.round(ow.shown.atM - state.dist)), ways: ow.shown.ways.map((w, n) => ({ n, name: w.name || (Math.abs(w.turn) < 0.3 ? 'Straight on' : w.turn < 0 ? 'Left' : 'Right'), turn: +w.turn.toFixed(2), on: w.steps.every((st, k) => ow.path[ow.shown.k + k]?.i === st.i && ow.path[ow.shown.k + k]?.rev === st.rev) })) } : null,
-    open: !!ow.on, clip: clipStatus(), gear: gears.on ? gears.n : null,
+    open: !!ow.on, clip: { ...(clipStatus() || {}), ...momentStatus() }, gear: gears.on ? gears.n : null,
     nav: (() => { const n = navStatus(); return n ? { name: n.name, left: Math.round(n.left), turn: n.turn } : null; })(),
     navq: Date.now() - rnav.at < 120000 ? { q: rnav.q, results: rnav.results.map((p, n) => ({ n, name: p.name, kind: p.kind, d: Math.round(p.d) })) } : null,
     music: { title: music.title(), playing: music.playing, recent: recentMusic().map((r, n) => ({ n, title: r.title })) }, // (the phone: song, and the recent links to switch to)

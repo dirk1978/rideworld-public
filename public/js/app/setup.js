@@ -27,10 +27,10 @@ export const diffLabel = () => ($('cfg-diff-val').textContent = $('cfg-diff').va
 export function updateGo() {
   if (state.loading) return; // main.js shows the loading steps on the button
   const sensors = devices.any;
-  const scenery = $('cfg-google').value.trim() || $('cfg-ion').value.trim();
+  const key = $('cfg-google').value.trim() || $('cfg-ion').value.trim(), scenery = key || (route ? route.opts?.open : store.get('mode', '') === 'open'); // (open worlds draw their own scenery: no key needed)
   $('btn-go').disabled = !(route && sensors && scenery);
   $('btn-go-sim').disabled = !(route && scenery);
-  $('btn-go').textContent = !scenery ? (me.admin ? 'Add a scenery key (🔑 Keys at the top)' : 'Scenery isn\'t set up on this site yet') : !route ? 'Choose a route' : !sensors ? 'Connect your trainer to ride' : 'Go ride';
+  $('btn-go').textContent = !scenery ? (me.admin ? 'This needs a scenery key (🔑 Keys at the top); open worlds don\'t' : 'Scenery isn\'t set up on this site yet') : !route ? 'Choose a route' : !sensors ? 'Connect your trainer to ride' : 'Go ride';
 }
 
 // ---------- sensors: ANT+ and Bluetooth ----------
@@ -413,7 +413,7 @@ export function setMode(m, pick = true) {
   for (const t of ['plan', 'gpx']) $('tab-' + t)?.classList.toggle('hidden', m === 'open');
   if (m === 'open' && routeTab !== 'suggest') showTab('suggest');
   const h = document.querySelector('[data-group="server"] h3.group'); if (h?.firstChild) h.firstChild.textContent = { open: 'Open worlds ', routes: 'RideWorld routes ', photo: 'Photoreal routes ' }[m];
-  applyRouteTools();
+  applyRouteTools(); updateGo();
   if (!pick || !suggested.length) return;
   const cur = suggested.find((r) => r.id === store.get('suggested'));
   if (cur && modeOf(cur) === m) return;

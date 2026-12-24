@@ -111,7 +111,7 @@
       <p class="dock-menu-h">Something wrong?</p>
       <div class="dock-menu-row"><button id="btn-report" title="Send a screenshot of this spot, where it is and how you're riding, with a note (R)"><svg class="ic"><use href="#i-flag"/></svg> Report a problem here</button></div>
       <p class="dock-menu-h">Filming</p>
-      <div class="dock-menu-row"><button id="btn-film" title="Hide every overlay for a clean screen recording (F, or Esc to come back)"><svg class="ic"><use href="#i-film"/></svg> Film mode</button></div>
+      <div class="dock-menu-row"><button id="btn-studio2" title="Make a smooth video or photo of any part of your ride (B): pauses the ride">🎬 Make a video</button><button id="btn-film" title="Hide every overlay for a clean screen recording (F, or Esc to come back)"><svg class="ic"><use href="#i-film"/></svg> Film mode</button></div>
       <p class="dock-keys" style="margin-bottom:12px">Cameras for video: <b>Orbit</b>, <b>Sweep</b>, <b>Fly-by</b> (C to cycle)</p>
       <p class="dock-menu-h">Keys</p>
       <p class="dock-keys"><b>C</b> camera (stops the slideshow; after the last view it starts again) · <b>F</b> film mode · <b>K</b> clean road · <b>P</b> photo · <b>R</b> report a problem · <b>H</b> chapeau · <b>E</b> edit route · <b>M</b> music · <b>N</b> next song · <b>− / =</b> workout easier / harder<span id="sim-hint" class="hidden"> · <b>W / S</b> (or <b>↑ / ↓</b>) simulator watts · <b>J</b> jump</span> · open world: <b>↑ ← →</b> choose the way at a junction, <b>U</b> turn round</p>
@@ -180,6 +180,7 @@
       </div>
       <div id="midride-bar" class="midride-bar hidden">
         <span><svg class="ic"><use href="#i-pause"/></svg> Ride paused <small id="midride-stats" class="midride-stats"></small><small class="midride-hint">Change any settings below, then carry on (Esc), or finish to save and upload.</small></span>
+        <button id="btn-studio" title="Make a smooth video or a photo of any part of your ride so far (B)">🎬 Make a video</button>
         <button id="btn-resume" class="primary"><svg class="ic"><use href="#i-play"/></svg> Resume ride</button>
         <button id="btn-endride" title="Finish the ride here: summary, save, Strava"><svg class="ic"><use href="#i-flag"/></svg> Finish &amp; save</button>
       </div>
@@ -578,6 +579,8 @@
       <button id="finish-close">Keep looking around</button>
       <button id="finish-setup">Back to setup</button>
       <button id="finish-analyse">📈 Analyse</button>
+      <button id="finish-highlights" class="primary" title="RideWorld picks the best bits of your ride (fast descents, sprints, corners, riding with others, moments you marked) and makes one smooth video of them">✨ Make my highlights</button>
+      <button id="finish-video" title="Make a smooth video or a photo of any part of the ride">🎬 Make a video</button>
       <button id="finish-save">Save .fit</button>
       <button id="finish-strava" class="primary hidden">Upload to Strava</button>
     </div>

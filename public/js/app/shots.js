@@ -110,6 +110,14 @@ export async function uploadShots(rideId) {
   return url;
 }
 
+// a photo from the video studio (app/replay.js): kept with the ride (uploaded now if it's already saved)
+export async function addPhoto(blob) {
+  if (state.rideId) {
+    const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
+    try { await api(`api/rides/${state.rideId}/shots`, { method: 'POST', body: JSON.stringify({ image: b64 }) }); } catch (e) { console.warn('photo not saved', e); }
+  } else manual.push({ t: state.elapsed, blob });
+}
+
 export async function initShots() {
   $('cfg-shots').checked = photosOn();
   $('cfg-shots').addEventListener('change', () => store.set('autoShots', $('cfg-shots').checked ? '1' : '0'));
